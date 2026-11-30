@@ -76,7 +76,7 @@ public class AppTests
             await profile.Open3DCommand.ExecuteAsync(null);
             Assert.True(opened is not null, profile.Errors);
             string html = File.ReadAllText(opened!);
-            string json = html.Split("const DATA = ")[1].Split(";\n")[0];
+            string json = html.Replace("\r\n", "\n").Split("const DATA = ")[1].Split(";\n")[0];
             using var scene = System.Text.Json.JsonDocument.Parse(json);
             var pile = scene.RootElement.GetProperty("piles")[0];
             Assert.True(pile.GetProperty("stations")[0].GetProperty("as").GetDouble() > 0);
