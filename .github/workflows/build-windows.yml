@@ -4,7 +4,7 @@ name: Sverka Windows
 on:
   workflow_dispatch:
   push:
-    branches: [rebrand/sverka]
+    branches: [main, rebrand/sverka]
 
 jobs:
   build-and-smoke:
@@ -339,7 +339,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "ci-sverka-${{ github.run_id }}-${{ github.run_attempt }}" Sverka-Windows.zip release-app/Sverka.exe cscore-pile-windows.zip --target "${{ github.sha }}" --title "Sverka Windows CI" --notes "Experimental build; not design-approved." --prerelease
+          gh release create "ci-sverka-${{ github.run_id }}-${{ github.run_attempt }}" Sverka-Windows.zip release-app/Sverka.exe cscore-pile-windows.zip --target "${{ github.sha }}" --title "Sverka Windows CI" --notes "Experimental QA build; not design-approved. Public executable deliberately has no corporate startup marker and will not launch. Build locally with SectionAppStartupMarker for use on the authorized network." --prerelease
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
       - name: Save diagnostic calculation results on failure
         if: failure()

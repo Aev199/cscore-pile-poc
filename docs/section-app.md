@@ -168,3 +168,20 @@ Windows-архив `section-app-windows` собирает workflow «CScore pile
 
 Состав: `src/SectionCalc` — модель (в т. ч. `CustomSection.cs` — произвольное сечение), таблицы материалов, сборка запроса, вызов ядра в процессе,
 подбор, эскиз, отчёт Word; `src/SectionApp` — интерфейс Avalonia 11.
+
+
+## Рабочая сборка с корпоративным ограничением запуска
+
+Публичная CI-сборка предназначена для проверки компиляции и упаковки: она не содержит корпоративного UNC-пути и не запускается без маркера. Не публикуйте рабочую сборку, содержащую внутренний сетевой путь, в общедоступных Releases.
+
+На рабочем ПК после подготовки закреплённого OpenCS задайте переменную среды `SVERKA_STARTUP_MARKER` локально (полный UNC-путь к согласованному файлу). Выполните в PowerShell:
+
+```powershell
+if (-not $env:SVERKA_STARTUP_MARKER) { throw 'Set SVERKA_STARTUP_MARKER locally' }
+if (-not (Test-Path -LiteralPath $env:SVERKA_STARTUP_MARKER -PathType Leaf)) { throw 'Startup marker not found' }
+dotnet publish src/SectionApp/SectionApp.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true "-p:SectionAppStartupMarker=$env:SVERKA_STARTUP_MARKER" -o publish-app
+if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
+Copy-Item publish-app/SectionApp.exe publish-app/Sverka.exe -Force
+```
+
+Проверка существования файла при старте остаётся без изменений; при его отсутствии приложение завершается без сообщения.
