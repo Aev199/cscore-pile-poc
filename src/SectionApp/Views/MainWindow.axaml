@@ -5,7 +5,7 @@
         xmlns:c="using:SectionApp.Controls"
         x:Class="SectionApp.Views.MainWindow"
         x:DataType="vm:MainViewModel"
-        Title="Сечения ЖБ — CScore"
+        Title="Sverka — CScore"
         Icon="avares://SectionApp/Assets/app.ico"
         Width="1440" Height="900" MinWidth="1180" MinHeight="720"
         WindowStartupLocation="CenterScreen">
@@ -17,7 +17,7 @@
     <Border DockPanel.Dock="Top" Height="42" Background="{StaticResource GbTitlebarBg}" Padding="16,0,18,0">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="0,0,18,0">
-          <TextBlock Text="Сечения ЖБ" Foreground="#F4F7F8" FontSize="14" FontWeight="Bold" />
+          <TextBlock Text="Sverka" Foreground="#F4F7F8" FontSize="14" FontWeight="Bold" />
           <TextBlock Text="CScore" Foreground="#7F929B" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal">

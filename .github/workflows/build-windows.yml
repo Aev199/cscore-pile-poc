@@ -1,11 +1,16 @@
-name: CScore pile PoC Windows
+name: Sverka Windows
 
-# Manual only: does not spend GitHub Actions minutes on every commit.
+# Manual builds and explicit rebrand build commits.
 on:
   workflow_dispatch:
+  push:
+    branches: [rebrand/sverka]
 
 jobs:
   build-and-smoke:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows]')
+    permissions:
+      contents: write
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -70,17 +75,11 @@ jobs:
             -p:EnableCompressionInSingleFile=true -o publish-app
           if ($LASTEXITCODE -ne 0) { throw 'Desktop application publish failed' }
           New-Item -ItemType Directory release-app -Force | Out-Null
-          Copy-Item publish-app/SectionApp.exe release-app/
+          Copy-Item publish-app/SectionApp.exe release-app/Sverka.exe
           Copy-Item docs/section-app.md release-app/
           Copy-Item examples/section-app/*.section.json release-app/
           Copy-Item results/section-app/*.png release-app/
-          Compress-Archive -Path release-app/* -DestinationPath section-app-windows.zip -Force
-      - name: Desktop application archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: section-app-windows
-          path: section-app-windows.zip
-          retention-days: 14
+          Compress-Archive -Path release-app/* -DestinationPath Sverka-Windows.zip -Force
       - name: Agreed crack method numeric and product-report regression
         run: python tools/verify_agreed_crack_method.py --runner publish/CScorePileRunner.exe
       - name: Two-plane member eccentricity and source shear regression
@@ -335,12 +334,13 @@ jobs:
           New-Item -ItemType Directory release/arbat70_verification -Force | Out-Null
           Copy-Item results/arbat70_verification/* release/arbat70_verification/
           Compress-Archive -Path release/* -DestinationPath cscore-pile-windows.zip -Force
-      - name: Windows EXE and numerical results
-        uses: actions/upload-artifact@v4
-        with:
-          name: cscore-pile-windows
-          path: cscore-pile-windows.zip
-          retention-days: 14
+      - name: Publish validated Windows release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ci-sverka-${{ github.run_id }}-${{ github.run_attempt }}" Sverka-Windows.zip release-app/Sverka.exe cscore-pile-windows.zip --target "${{ github.sha }}" --title "Sverka Windows CI" --notes "Experimental build; not design-approved." --prerelease
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
       - name: Save diagnostic calculation results on failure
         if: failure()
         uses: actions/upload-artifact@v4

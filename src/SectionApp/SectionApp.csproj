@@ -8,7 +8,8 @@
     <RootNamespace>SectionApp</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
-    <Product>Сечения ЖБ</Product>
+    <Product>Sverka</Product>
+    <Title>Sverka</Title>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="StartupMarker" Value="$(SectionAppStartupMarker)" />
