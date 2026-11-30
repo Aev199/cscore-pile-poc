@@ -24,7 +24,12 @@ const {chromium}=require('playwright'),{spawn}=require('child_process'),assert=r
   await page.locator('#eaMode').selectOption('source');await page.locator('#eccentricity').check();
   await page.locator('summary').filter({hasText:'Вторая плоскость изгиба'}).click();await page.locator('#my').fill('20');
   station=await calculate();assert.equal(station.loads.length,1);
-  normal=station.report.checks.filter(c=>c.check_id==='normal_member_strength');assert(Math.abs(normal[0].utilization-6.346466288)<1e-6);
+  normal=station.report.checks.filter(c=>c.check_id==='normal_member_strength');assert.equal(normal.length,1);
+  // Compare with the independently exercised pinned OpenCS diagnostic in this CI run.
+  const diagnostic=JSON.parse(fs.readFileSync('results/member-eccentricity/L15_explicit20.json','utf8'));
+  const expected=diagnostic.result.stations[0].report.checks.find(c=>c.check_id==='normal_member_strength');
+  assert.equal(normal[0].status,expected.status);
+  assert(Math.abs(normal[0].utilization-expected.utilization)<1e-6,`UI utilization ${normal[0].utilization}; diagnostic ${expected.utilization}`);
   const saved=page.waitForEvent('download');await page.locator('#save').click();const file=await saved;
   await page.locator('#file').setInputFiles(await file.path());await page.waitForFunction(()=>document.querySelector('#file').value==='');
   assert.equal(await page.locator('#my').inputValue(),'20');assert.equal(await page.locator('#eaMode').inputValue(),'source');
