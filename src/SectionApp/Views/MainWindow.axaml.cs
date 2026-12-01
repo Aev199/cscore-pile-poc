@@ -8,9 +8,28 @@ namespace SectionApp.Views;
 
 public partial class MainWindow : Window
 {
+    internal void ApplyWorkspace(WorkspaceLayout layout)
+    {
+        var value = layout.Sanitized();
+        SectionWorkspace.ColumnDefinitions[0].Width = new GridLength(value.Left, GridUnitType.Star);
+        SectionWorkspace.ColumnDefinitions[2].Width = new GridLength(value.Center, GridUnitType.Star);
+        SectionWorkspace.ColumnDefinitions[4].Width = new GridLength(value.Right, GridUnitType.Star);
+    }
+
+    internal void ResetWorkspace() => ApplyWorkspace(WorkspaceLayout.Default);
+
     public MainWindow()
     {
         InitializeComponent();
+        var layout = WorkspaceLayoutStore.Default;
+        var saved = layout.Read();
+        ApplyWorkspace(saved);
+        InputDivider.DoubleTapped += (_, _) => ResetWorkspace();
+        ResultDivider.DoubleTapped += (_, _) => ResetWorkspace();
+        Closed += (_, _) => layout.Write(new WorkspaceLayout(
+            SectionWorkspace.ColumnDefinitions[0].ActualWidth,
+            SectionWorkspace.ColumnDefinitions[2].ActualWidth,
+            SectionWorkspace.ColumnDefinitions[4].ActualWidth));
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;

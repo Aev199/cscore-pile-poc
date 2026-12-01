@@ -4,7 +4,7 @@ name: Sverka Windows
 on:
   workflow_dispatch:
   push:
-    branches: [main, rebrand/sverka]
+    branches: [main, rebrand/sverka, ui/design-system-v1]
 
 jobs:
   build-and-smoke:

@@ -1,4 +1,4 @@
-<!-- Design code of SoilStiffness (web/src/styles/tokens.css, App.css): gb-* tokens. -->
+<!-- Engineering Design System 1.0, Most source revision 65dec130cc063f17e96aac4caff8ee7547836c6e. -->
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="using:SectionApp.Controls">
@@ -27,6 +27,7 @@
     <SolidColorBrush x:Key="GbError" Color="#D32F2F" />
     <SolidColorBrush x:Key="GbErrorSoft" Color="#FFEBEE" />
     <SolidColorBrush x:Key="GbErrorBorder" Color="#FFCDD2" />
+    <SolidColorBrush x:Key="GbFocus" Color="#2A72A7" />
     <FontFamily x:Key="GbFont">Roboto, Segoe UI, Arial</FontFamily>
     <!-- Fluent keys mapped to the design code. -->
     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#216897" />
@@ -47,7 +48,7 @@
         <ControlTemplate>
           <Grid ColumnDefinitions="*,Auto" MinHeight="28">
             <ContentPresenter Content="{TemplateBinding Header}" VerticalAlignment="Center" Margin="0,0,10,0"
-                              Foreground="{StaticResource GbMuted}" FontSize="11.5" TextWrapping="Wrap" />
+                              Foreground="{StaticResource GbMuted}" FontSize="12" TextWrapping="Wrap" />
             <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}" Width="{TemplateBinding ValueWidth}" VerticalAlignment="Center" />
           </Grid>
         </ControlTemplate>
@@ -75,7 +76,7 @@
   <Style Selector="Window">
     <Setter Property="Background" Value="{StaticResource GbPageBg}" />
     <Setter Property="FontFamily" Value="{StaticResource GbFont}" />
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="13" />
     <Setter Property="Foreground" Value="{StaticResource GbText}" />
   </Style>
 
@@ -100,18 +101,18 @@
     <Setter Property="Margin" Value="0,0,0,4" />
   </Style>
   <Style Selector="TextBlock.hint">
-    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontSize" Value="11" />
     <Setter Property="Foreground" Value="{StaticResource GbGrey}" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style Selector="TextBlock.th">
-    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontSize" Value="11" />
     <Setter Property="FontWeight" Value="Medium" />
     <Setter Property="Foreground" Value="{StaticResource GbMuted}" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <Style Selector="TextBlock.td">
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="TextAlignment" Value="Right" />
     <Setter Property="Margin" Value="0,0,14,0" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -156,7 +157,7 @@
     <Setter Property="MinHeight" Value="26" />
     <Setter Property="Height" Value="26" />
     <Setter Property="Padding" Value="5,3" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="HorizontalContentAlignment" Value="Right" />
   </Style>
   <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement">
@@ -179,7 +180,7 @@
   <Style Selector="ComboBox.cell">
     <Setter Property="MinHeight" Value="26" />
     <Setter Property="Height" Value="26" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Padding" Value="6,2" />
   </Style>
   <Style Selector="CheckBox, RadioButton">
@@ -192,7 +193,7 @@
   <Style Selector="Button">
     <Setter Property="Height" Value="32" />
     <Setter Property="Padding" Value="13,0" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Background" Value="{StaticResource GbSectionBg}" />
     <Setter Property="BorderBrush" Value="{StaticResource GbBorder}" />
     <Setter Property="BorderThickness" Value="1" />
@@ -308,7 +309,7 @@
     <Setter Property="HorizontalAlignment" Value="Left" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
-  <Style Selector="Border.pill TextBlock"><Setter Property="FontSize" Value="10.5" /><Setter Property="FontWeight" Value="Medium" /></Style>
+  <Style Selector="Border.pill TextBlock"><Setter Property="FontSize" Value="11" /><Setter Property="FontWeight" Value="Medium" /></Style>
   <Style Selector="Border.pill.ok"><Setter Property="Background" Value="{StaticResource GbSuccessSoft}" /></Style>
   <Style Selector="Border.pill.ok TextBlock"><Setter Property="Foreground" Value="{StaticResource GbSuccess}" /></Style>
   <Style Selector="Border.pill.bad"><Setter Property="Background" Value="{StaticResource GbErrorSoft}" /></Style>
@@ -344,7 +345,7 @@
 
   <!-- Compact input tabs -->
   <Style Selector="TabControl.inputs TabItem">
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Padding" Value="8,0" />
     <Setter Property="MinHeight" Value="34" />
   </Style>
@@ -361,7 +362,7 @@
     <Setter Property="CornerRadius" Value="3" />
     <Setter Property="RowHeight" Value="28" />
     <Setter Property="ColumnHeaderHeight" Value="30" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="HorizontalGridLinesBrush" Value="{StaticResource GbSectionBg}" />
     <Setter Property="VerticalGridLinesBrush" Value="{StaticResource GbSectionBg}" />
     <Setter Property="Background" Value="White" />
@@ -369,14 +370,14 @@
   <Style Selector="DataGrid.loads DataGridColumnHeader">
     <Setter Property="Background" Value="{StaticResource GbSectionBg}" />
     <Setter Property="Foreground" Value="{StaticResource GbMuted}" />
-    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontSize" Value="11" />
     <Setter Property="FontWeight" Value="Medium" />
     <!-- Sorting is off: let the text use the reserved sort-icon column. -->
     <Setter Property="Padding" Value="8,0,-28,0" />
     <Setter Property="MinHeight" Value="30" />
   </Style>
   <Style Selector="DataGrid.loads DataGridCell">
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="MinHeight" Value="28" />
   </Style>
   <Style Selector="DataGrid.loads DataGridCell.num">
@@ -393,7 +394,7 @@
     <Setter Property="Height" Value="NaN" />
     <Setter Property="MinHeight" Value="0" />
     <Setter Property="Padding" Value="6,2" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
   </Style>
   <Style Selector="CheckBox.cell">
     <Setter Property="HorizontalAlignment" Value="Center" />
@@ -450,7 +451,7 @@
   <Style Selector="c|Field ComboBox">
     <Setter Property="Height" Value="26" />
     <Setter Property="MinHeight" Value="26" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Padding" Value="8,2" />
   </Style>
   <Style Selector="Border.groupHeader">
@@ -487,7 +488,7 @@
     <Setter Property="RenderTransform" Value="rotate(90deg)" />
   </Style>
   <Style Selector="TextBlock.sub">
-    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontSize" Value="11" />
     <Setter Property="Foreground" Value="{StaticResource GbGrey}" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="Margin" Value="0,0,0,6" />
@@ -586,7 +587,7 @@
   <Style Selector="Button.tool">
     <Setter Property="Height" Value="26" />
     <Setter Property="Padding" Value="8,0" />
-    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontSize" Value="12" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="Foreground" Value="{StaticResource GbMuted}" />
@@ -619,5 +620,13 @@
     <Setter Property="Background" Value="{StaticResource GbSectionBg}" />
     <Setter Property="MinHeight" Value="4" />
     <Setter Property="Height" Value="4" />
+  </Style>
+  <!-- Native resize handles; motion is not suppressed by OS preferences. -->
+  <Style Selector="GridSplitter.workspace">
+    <Setter Property="Background" Value="{StaticResource GbPageBg}" />
+    <Setter Property="Focusable" Value="True" />
+  </Style>
+  <Style Selector="GridSplitter.workspace:pointerover, GridSplitter.workspace:focus">
+    <Setter Property="Background" Value="{StaticResource GbAccent}" />
   </Style>
 </Styles>

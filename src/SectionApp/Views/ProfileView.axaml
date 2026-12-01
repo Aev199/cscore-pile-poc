@@ -34,7 +34,13 @@
       <TextBlock Text="{Binding Errors}" TextWrapping="Wrap" FontSize="11.5" />
     </Border>
 
-    <Grid ColumnDefinitions="Auto,*,330" Margin="10">
+    <Grid Margin="10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto" />
+        <ColumnDefinition Width="*" MinWidth="320" />
+        <ColumnDefinition Width="6" />
+        <ColumnDefinition Width="330" MinWidth="250" MaxWidth="480" />
+      </Grid.ColumnDefinitions>
       <!-- ===== Settings ===== -->
       <Border Grid.Column="0" Classes="panel" Width="344" Margin="0,0,10,0" IsVisible="{Binding ShowSettings}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -205,7 +211,7 @@
       </Border>
 
       <!-- ===== Typing: curve, plan, cages, tables ===== -->
-      <Grid Grid.Column="1" Grid.ColumnSpan="2" RowDefinitions="Auto,10,*,10,230,Auto" IsVisible="{Binding HasTyping}">
+      <Grid Grid.Column="1" Grid.ColumnSpan="3" RowDefinitions="Auto,10,*,6,230,Auto" IsVisible="{Binding HasTyping}">
         <Border Classes="panel" Padding="14,8">
           <Grid ColumnDefinitions="Auto,16,*,16,Auto">
             <StackPanel VerticalAlignment="Center" Spacing="6" IsVisible="{Binding IsTyping}">
@@ -235,7 +241,7 @@
             </StackPanel>
           </Grid>
         </Border>
-        <Grid Grid.Row="2" ColumnDefinitions="2*,10,3*">
+        <Grid Grid.Row="2" ColumnDefinitions="2*,6,3*">
           <Border Classes="panel">
             <DockPanel>
               <Border DockPanel.Dock="Top" Classes="panelHead">
@@ -248,6 +254,7 @@
                           ToolTip.Tip="Колесо — масштаб, правая кнопка — сдвиг, двойной щелчок — вписать; рамка или Ctrl+щелчок — выбор" />
             </DockPanel>
           </Border>
+          <GridSplitter Grid.Column="1" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина плана свай и каркасов" />
           <Border Grid.Column="2" Classes="panel">
             <DockPanel>
               <Border DockPanel.Dock="Top" Classes="panelHead"><TextBlock Classes="panelTitle" Text="Каркасы типов" /></Border>
@@ -263,6 +270,7 @@
             </DockPanel>
           </Border>
         </Grid>
+        <GridSplitter Grid.Row="3" Classes="workspace" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" VerticalAlignment="Stretch" ToolTip.Tip="Высота графики и таблиц" />
         <Border Grid.Row="4" Classes="panel" Padding="8,0,8,8">
           <TabControl Padding="0">
             <TabItem Header="Типы">
@@ -332,7 +340,8 @@
       </Border>
 
       <!-- ===== Table by stations ===== -->
-      <Border Grid.Column="2" Classes="panel" Margin="10,0,0,0" IsVisible="{Binding HasNoTyping}">
+      <GridSplitter Grid.Column="2" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" IsVisible="{Binding HasNoTyping}" ToolTip.Tip="Ширина таблицы по сечениям" />
+      <Border Grid.Column="3" Classes="panel" IsVisible="{Binding HasNoTyping}">
         <DockPanel>
           <Border DockPanel.Dock="Top" Classes="panelHead"><TextBlock Classes="panelTitle" Text="{Binding TableTitle}" /></Border>
           <Border DockPanel.Dock="Top" Classes="thead" IsVisible="{Binding IsStations}" Margin="10,8,10,0">

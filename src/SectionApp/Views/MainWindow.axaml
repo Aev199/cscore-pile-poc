@@ -14,17 +14,17 @@
   </Window.KeyBindings>
   <DockPanel>
     <!-- Title bar: two modes — any section, geotechnical (pile and wall, PLAXIS diagrams) -->
-    <Border DockPanel.Dock="Top" Height="42" Background="{StaticResource GbTitlebarBg}" Padding="16,0,18,0">
+    <Border DockPanel.Dock="Top" MinHeight="36" Background="{StaticResource GbTitlebarBg}" Padding="16,0,18,0">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="8" Margin="0,0,18,0">
-          <TextBlock Text="Sverka" Foreground="#F4F7F8" FontSize="14" FontWeight="Bold" />
-          <TextBlock Text="CScore" Foreground="#7F929B" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1" />
+          <TextBlock Text="Sverka" Foreground="#F4F7F8" FontSize="15" FontWeight="Bold" />
+          <TextBlock Text="CScore" Foreground="#C3CDD1" FontSize="11" VerticalAlignment="Bottom" Margin="0,0,0,1" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal">
           <Button Classes="nav" Classes.active="{Binding IsSectionMode}" Content="Сечение" Command="{Binding ShowSectionCommand}" />
           <Button Classes="nav" Classes.active="{Binding IsProfileMode}" Content="Эпюры PLAXIS" Command="{Binding ShowProfileCommand}" />
         </StackPanel>
-        <TextBlock Grid.Column="3" Text="СП 63.13330.2018 с Изм. 1" Foreground="#7F929B" FontSize="10.5" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="3" Text="СП 63.13330.2018 с Изм. 1" Foreground="#7F929B" FontSize="11" VerticalAlignment="Center" />
       </Grid>
     </Border>
 
@@ -75,7 +75,14 @@
           </Grid>
         </Border>
 
-        <Grid ColumnDefinitions="344,10,*,10,330" Margin="10">
+        <Grid x:Name="SectionWorkspace" Margin="10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="344*" MinWidth="280" MaxWidth="480" />
+            <ColumnDefinition Width="6" />
+            <ColumnDefinition Width="746*" MinWidth="380" />
+            <ColumnDefinition Width="6" />
+            <ColumnDefinition Width="330*" MinWidth="270" MaxWidth="460" />
+          </Grid.ColumnDefinitions>
           <!-- ===== Inputs ===== -->
           <Border Classes="panel">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -303,8 +310,10 @@
             </ScrollViewer>
           </Border>
 
+          <GridSplitter x:Name="InputDivider" Grid.Column="1" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина исходных данных (стрелки, двойной щелчок — сброс)" />
+
           <!-- ===== Forces and results ===== -->
-          <Grid Grid.Column="2" RowDefinitions="Auto,2*,8,3*">
+          <Grid Grid.Column="2" RowDefinitions="Auto,2*,6,3*">
             <Border Classes="notice bad" Margin="0,0,0,8" IsVisible="{Binding HasInputErrors}">
               <TextBlock Text="{Binding InputErrors}" TextWrapping="Wrap" FontSize="11.5" />
             </Border>
@@ -312,17 +321,17 @@
             <Border Grid.Row="1" Classes="panel">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Classes="panelHead">
-                  <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                  <Grid ColumnDefinitions="Auto,Auto,0,*">
                     <TextBlock Classes="panelTitle" Text="Усилия" />
                     <TextBlock Grid.Column="1" Classes="sub" Text="N &lt; 0 — сжатие" Margin="10,0,0,0" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="0">
+                    <WrapPanel Grid.Column="3" Orientation="Horizontal" ItemSpacing="0" LineSpacing="2">
                       <Button Classes="tool" Content="+ Строка" Command="{Binding AddLoadCommand}" ToolTip.Tip="γf, kдл и вид — как у выбранной строки" />
                       <Button Classes="tool" Content="Копия" Command="{Binding DuplicateLoadCommand}" />
                       <Button Classes="tool" Content="Удалить" Command="{Binding RemoveLoadCommand}" ToolTip.Tip="Delete" />
                       <Button Classes="tool" Content="Вставить" Command="{Binding PasteLoadsCommand}" ToolTip.Tip="Ctrl+V. Столбцы из Excel: [№] N Mx My Q [γf] [kдл]" />
                       <Button Classes="tool" Content="Mx ⇄ My" Command="{Binding SwapPlaneCommand}" ToolTip.Tip="Сменить силовую плоскость" />
                       <Button Classes="tool" Content="Очистить" Command="{Binding ClearLoadsCommand}" />
-                    </StackPanel>
+                    </WrapPanel>
                   </Grid>
                 </Border>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="12,8,12,0">
@@ -356,14 +365,15 @@
               </DockPanel>
             </Border>
 
-            <GridSplitter Grid.Row="2" Background="Transparent" ResizeDirection="Rows" />
+            <GridSplitter Grid.Row="2" Classes="workspace" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" VerticalAlignment="Stretch" ToolTip.Tip="Высота таблиц усилий и результатов" />
 
             <Border Grid.Row="3" Classes="panel">
               <TabControl SelectedIndex="{Binding SelectedTab}" Margin="12,0,12,8">
                 <TabItem Header="Проверки по сочетаниям">
                   <Panel Classes.stale="{Binding ResultIsStale}" Margin="0,6,0,0">
                     <TextBlock Classes="sub" Text="Результат появится после ввода исходных данных" IsVisible="{Binding !HasResult}" />
-                    <StackPanel Spacing="6" IsVisible="{Binding HasResult}">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" IsVisible="{Binding HasResult}">
+                    <StackPanel Spacing="6" MinWidth="450">
                       <Border Classes="tableFrame">
                         <StackPanel>
                           <Border Classes="thead">
@@ -400,6 +410,7 @@
                       </Border>
                       <TextBlock Classes="sub" Text="K — коэффициент использования; «нет» — трещины не образуются; «—» — не проверялось." />
                     </StackPanel>
+                    </ScrollViewer>
                   </Panel>
                 </TabItem>
                 <TabItem Header="Диаграмма N–M">
@@ -466,6 +477,8 @@
               </TabControl>
             </Border>
           </Grid>
+
+          <GridSplitter x:Name="ResultDivider" Grid.Column="3" Classes="workspace" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" HorizontalAlignment="Stretch" ToolTip.Tip="Ширина результатов (стрелки, двойной щелчок — сброс)" />
 
           <!-- ===== Section and verdict ===== -->
           <ScrollViewer Grid.Column="4" VerticalScrollBarVisibility="Auto">

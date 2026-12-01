@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -51,6 +52,41 @@ public class AppTests
             Dispatcher.UIThread.RunJobs();
         }
         Assert.True(condition(), "condition not reached in time");
+    }
+
+    [AvaloniaFact]
+    public void SectionWorkspaceResizesWithoutReplacingViewModel()
+    {
+        var (window, vm) = Open();
+        try
+        {
+            var grid = window.FindControl<Grid>("SectionWorkspace")!;
+            Assert.NotNull(window.FindControl<GridSplitter>("InputDivider"));
+            Assert.NotNull(window.FindControl<GridSplitter>("ResultDivider"));
+            window.ApplyWorkspace(new WorkspaceLayout(400, 700, 290));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(400d, grid.ColumnDefinitions[0].Width.Value);
+            Assert.Equal(290d, grid.ColumnDefinitions[4].Width.Value);
+            Assert.Same(vm, window.DataContext);
+            window.ResetWorkspace();
+            Assert.Equal(344d, grid.ColumnDefinitions[0].Width.Value);
+        }
+        finally { window.Close(); }
+    }
+
+    [Fact]
+    public void WorkspacePreferenceRoundTripsAndSanitizes()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new WorkspaceLayoutStore(dir);
+            Assert.Equal(WorkspaceLayout.Default, store.Read());
+            store.Write(new WorkspaceLayout(410, 800, 290));
+            Assert.Equal(new WorkspaceLayout(410, 800, 290), store.Read());
+            Assert.Equal(480d, new WorkspaceLayout(999, 100, 1).Sanitized().Left);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
 
     [AvaloniaFact]

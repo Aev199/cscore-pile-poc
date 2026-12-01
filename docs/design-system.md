@@ -1,0 +1,3 @@
+# Sverka — engineering design system 1.0
+
+Shared colors follow Most's canonical tokens (revision `65dec130cc063f17e96aac4caff8ee7547836c6e`). Native Avalonia layout handles resize the section workspace, profile station table, plan/cage workspace and lower type tables. Section layout is stored locally in `%LOCALAPPDATA%/Sverka/workspace.v1.json` with safe fallback; never in section or PLAXIS project JSON. Profile settings retain their existing visibility toggle and fixed width; other profile splitters are session-local. No change to solver, verification criteria, 3D colors, corporate startup gate or project formats. OS animation settings are not used to disable app animations.
