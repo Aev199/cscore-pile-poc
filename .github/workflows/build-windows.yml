@@ -335,12 +335,22 @@ jobs:
           Copy-Item results/arbat70_verification/* release/arbat70_verification/
           Compress-Archive -Path release/* -DestinationPath cscore-pile-windows.zip -Force
       - name: Publish validated Windows release
+        id: publish_release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "ci-sverka-${{ github.run_id }}-${{ github.run_attempt }}" Sverka-Windows.zip release-app/Sverka.exe cscore-pile-windows.zip --target "${{ github.sha }}" --title "Sverka Windows CI" --notes "Experimental QA build; not design-approved. Public executable deliberately has no corporate startup marker and will not launch. Build locally with SectionAppStartupMarker for use on the authorized network." --prerelease
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
+      - name: Preserve validated packages if release publication fails
+        if: failure() && steps.publish_release.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sverka-validated-windows
+          path: |
+            Sverka-Windows.zip
+            cscore-pile-windows.zip
+          retention-days: 7
       - name: Save diagnostic calculation results on failure
         if: failure()
         uses: actions/upload-artifact@v4
