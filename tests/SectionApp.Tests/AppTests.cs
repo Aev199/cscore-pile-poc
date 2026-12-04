@@ -109,6 +109,17 @@ public class AppTests
         (SectionCalc.Profile.PileTyping.GridN, SectionCalc.Profile.PileTyping.GridM) = (2, 3);
         try
         {
+            // The view is read-only: no required-area search until explicitly requested.
+            await profile.Open3DCommand.ExecuteAsync(null);
+            Assert.NotNull(opened);
+            string first = File.ReadAllText(opened!);
+            using (var data = System.Text.Json.JsonDocument.Parse(first.Replace("\r\n", "\n").Split("const DATA = ")[1].Split(";\n")[0]))
+            {
+                var point = data.RootElement.GetProperty("piles")[0].GetProperty("stations")[0];
+                Assert.False(point.TryGetProperty("as", out _));
+                Assert.True(point.GetProperty("asp").GetDouble() > 0);
+            }
+            await profile.Prepare3DCommand.ExecuteAsync(null);
             await profile.Open3DCommand.ExecuteAsync(null);
             Assert.True(opened is not null, profile.Errors);
             string html = File.ReadAllText(opened!);
@@ -437,6 +448,22 @@ public class AppTests
         Assert.Equal(2, p.Types.Count);
         Assert.Equal(10, p.Types[1].Type.Zones[0].Bars.Count);
         Assert.Equal(250, p.Types[1].Type.Zones[1].PitchMm);
+        string? opened = null;
+        p.OpenFile = path => { opened = path; return true; };
+        await p.Open3DCommand.ExecuteAsync(null);
+        Assert.NotNull(opened);
+        Assert.Equal(0, p.Typing!.Demands.TablePoints);
+        Assert.False(p.ResultIsStale);
+        // A section edit must invalidate type verification too, including when opening the view directly.
+        string diameter = vm.PileDiameter;
+        vm.PileDiameter = "850";
+        opened = null;
+        await p.Open3DCommand.ExecuteAsync(null);
+        Assert.True(p.ResultIsStale);
+        Assert.Null(opened);
+        Assert.Contains("Данные изменены", p.Errors);
+        vm.PileDiameter = diameter;
+        p.RefreshForces();
         window.GetVisualDescendants().OfType<Avalonia.Controls.TabItem>()
             .First(t => t.Header?.ToString() == "Армирование типа").IsSelected = true;
         Dispatcher.UIThread.RunJobs();

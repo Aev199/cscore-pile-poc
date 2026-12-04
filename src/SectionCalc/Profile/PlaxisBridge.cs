@@ -192,13 +192,15 @@ public static class PlaxisBridge
         try { await process.WaitForExitAsync(cancel); }
         catch (OperationCanceledException) { try { process.Kill(true); } catch (InvalidOperationException) { } throw; }
         string output = await stdout;
+        // Drain and close the log before returning. Otherwise the next import can race the previous
+        // stderr reader and fail when it opens the same log file.
+        string err = (await stderr).Trim();
         if (output.TrimStart().StartsWith('{'))
         {
             using var doc = JsonDocument.Parse(output);
             if (doc.RootElement.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
-            return output;
+            if (process.ExitCode == 0) return output;
         }
-        string err = (await stderr).Trim();
         throw new InvalidOperationException("Python PLAXIS завершился с ошибкой" + (err.Length > 0 ? ": " + err.Split('\n')[^1] : "")
             + $". Журнал: {LogPath}");
     }

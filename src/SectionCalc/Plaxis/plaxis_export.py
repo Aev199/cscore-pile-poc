@@ -347,7 +347,7 @@ def resolve(output, selected):
     if kind == 'EmbeddedBeamRow':
         kind = 'EmbeddedBeam'
     started = time.time()
-    labels = {i: name_of(obj) for i, (k, obj, _) in enumerate(output.objects) if k == kind}
+    labels = {i: output.object_name(i) for i, (k, obj, _) in enumerate(output.objects) if k == kind}
     log(f'Output: имена {len(labels)} элементов ({kind}) за {time.time() - started:.1f} с')
     found, seen = [], set()
     for _, name in selected:
@@ -364,6 +364,8 @@ class Output:
         self.g = g
         self.objects = []          # (kind, object, {key: result type})
         self.result_names = {}     # kind -> {key: name}
+        self.object_labels = {}
+        self.cached_phase_labels = {}
         self.is3d = is_3d(g)
         self.results = RESULTS3D if self.is3d else RESULTS
         self.columns = list(self.results)
@@ -427,7 +429,14 @@ class Output:
     def phase_label(self, i):
         if self.phase_labels is not None:
             return self.phase_labels[i]
-        return name_of(self.phases[i]), text(self.phases[i], 'Identification')
+        if i not in self.cached_phase_labels:
+            self.cached_phase_labels[i] = name_of(self.phases[i]), text(self.phases[i], 'Identification')
+        return self.cached_phase_labels[i]
+
+    def object_name(self, i):
+        if i not in self.object_labels:
+            self.object_labels[i] = name_of(self.objects[i][1])
+        return self.object_labels[i]
 
     def info(self):
         general = getattr(self.g, 'GeneralInfo', None)
@@ -438,7 +447,7 @@ class Output:
 
     def object_row(self, i, piles=None):
         kind, obj, _ = self.objects[i]
-        row = {'id': i, 'kind': kind, 'name': name_of(obj)}
+        row = {'id': i, 'kind': kind, 'name': self.object_name(i)}
         if piles and i in piles:
             row['pile'] = piles[i]
         return row
@@ -446,8 +455,8 @@ class Output:
     def catalog(self):
         return {
             'info': self.info(),
-            'objects': [{'id': i, 'kind': kind, 'name': name_of(obj)} for i, (kind, obj, _) in enumerate(self.objects)],
-            'phases': [{'id': i, 'name': name_of(p), 'title': text(p, 'Identification')} for i, p in enumerate(self.phases)],
+            'objects': [self.object_row(i) for i in range(len(self.objects))],
+            'phases': [{'id': i, 'name': self.phase_label(i)[0], 'title': self.phase_label(i)[1]} for i in range(len(self.phases))],
             'result_types': self.result_names,
         }
 
@@ -460,29 +469,33 @@ class Output:
         data = []
         for pi in phase_ids:
             phase = self.phases[pi]
+            phase_name = self.phase_label(pi)[0]
             started = time.time()
             for oi in object_ids:
                 kind, obj, types = self.objects[oi]
-                log(f'{self.phase_label(pi)[0]}: {name_of(obj)}')
+                object_name = self.object_name(oi)
+                log(f'{phase_name}: {object_name}')
                 arrays = {}
                 try:
                     for key, rtype in types.items():
                         arrays[key] = [float(v) for v in self.g.getresults(obj, phase, rtype, 'node')]
+                        if skip_inactive and key == 'x' and not arrays[key]:
+                            break  # No active nodes: do not ask for the other seven arrays.
                 except Exception as exc:
                     # Not active in this phase: Output has no results for it.
                     if skip_inactive:
                         continue
-                    raise ExportError(f'{name_of(obj)}, {self.phase_label(pi)[0]}: нет результата ({exc})')
+                    raise ExportError(f'{object_name}, {phase_name}: нет результата ({exc})')
                 if skip_inactive and not arrays['x']:
                     continue
                 sizes = {len(a) for a in arrays.values()}
                 if len(sizes) != 1 or not arrays['x']:
-                    raise ExportError(f'{name_of(obj)}, {self.phase_label(pi)[0]}: PLAXIS вернул массивы разной длины или пустые')
+                    raise ExportError(f'{object_name}, {phase_name}: PLAXIS вернул массивы разной длины или пустые')
                 nodes = [[arrays[k][i] for k in self.columns] for i in range(len(arrays['x']))]
                 if not all(math.isfinite(v) for row in nodes for v in row):
-                    raise ExportError(f'{name_of(obj)}, {self.phase_label(pi)[0]}: неконечные значения')
+                    raise ExportError(f'{object_name}, {phase_name}: неконечные значения')
                 data.append({'object': oi, 'phase': pi, 'nodes': nodes})
-            log(f'{self.phase_label(pi)[0]}: {len(object_ids)} элементов за {time.time() - started:.1f} с')
+            log(f'{phase_name}: {len(object_ids)} элементов за {time.time() - started:.1f} с')
         return {
             'info': self.info(),
             'objects': [self.object_row(i, piles) for i in object_ids],
@@ -647,8 +660,8 @@ def read_3d(output, phase_ids, resolved, rtypes, columns):
     """
     PLAXIS 3D: each result of the whole model in one request per phase (g_o.getresults(phase, type, 'node')),
     the nodes of every selected pile taken by its axis in plan — instead of a request per Output segment and
-    result type. The coordinates are asked once while X of the model stays the same (the same mesh): then Y, Z and
-    the nodes of the piles are those of the previous phase. Returns the data rows, or None when Output does not
+    result type. All three coordinates identify the mesh; X alone does not detect changes of levels or node order.
+    Returns the data rows, or None when Output does not
     give the whole model at once.
     """
     if len(resolved) < WHOLE_MODEL_MIN_OBJECTS:
@@ -659,16 +672,15 @@ def read_3d(output, phase_ids, resolved, rtypes, columns):
         piles.setdefault(pile, []).append(o)
     xy = pile_positions(output, phase_ids, piles)
     data = []
-    last_x, coords, members = None, {}, {}
+    coords, members = None, None
     for pi in phase_ids:
         phase, name = output.phases[pi], output.phase_label(pi)[0]
         started = time.time()
         try:
-            xs = [float(v) for v in output.g.getresults(phase, rtypes['x'], 'node')]
-            if xs != last_x:
-                coords = {c: xs if c == 'x' else [float(v) for v in output.g.getresults(phase, rtypes[c], 'node')]
-                          for c in columns if c in COORDS}
-                last_x, members = xs, None
+            current = {c: [float(v) for v in output.g.getresults(phase, rtypes[c], 'node')]
+                       for c in columns if c in COORDS}
+            if current != coords:
+                coords, members = current, None
             arrays = dict(coords)
             arrays.update({c: [float(v) for v in output.g.getresults(phase, rtypes[c], 'node')] for c in columns if c not in COORDS})
         except Exception as exc:

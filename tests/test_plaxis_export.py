@@ -95,6 +95,34 @@ def run_input(selection, output):
 
 
 class ExporterTests(unittest.TestCase):
+    def test_remote_names_are_read_once_per_object_and_phase(self):
+        class Counted:
+            def __init__(self, text):
+                self.text, self.reads = text, 0
+            @property
+            def value(self):
+                self.reads += 1
+                return self.text
+        g = FakeOutput()
+        g.plate.Name = Counted('Plate_1')
+        for phase in g.Phases:
+            phase.Name = Counted(phase.Name.value)
+        output = plaxis_export.Output(g)
+        output.extract([0], [0, 1])
+        self.assertEqual(g.plate.Name.reads, 1)
+        self.assertEqual([p.Name.reads for p in g.Phases], [1, 1])
+
+    def test_empty_inactive_x_does_not_request_other_results(self):
+        g = FakeOutput()
+        requested = []
+        def empty(obj, phase, rtype, location):
+            requested.append(rtype)
+            return []
+        g.getresults = empty
+        result = plaxis_export.Output(g).extract([0], [0], skip_inactive=True)
+        self.assertEqual(result['data'], [])
+        self.assertEqual(requested, ['X'])
+
     def test_catalog_lists_plates_embedded_rows_phases_and_units(self):
         code, result = run(['catalog', '--port', '10001'], FakeOutput())
         self.assertEqual(code, 0)
@@ -565,9 +593,9 @@ class Group3DTests(unittest.TestCase):
         self.assertEqual(sorted(len(d['nodes']) for d in result['data']), [3, 3, 6, 6])
         objects = {o['id']: o['pile'] for o in result['objects']}
         self.assertEqual({objects[d['object']] for d in result['data']}, {'EmbeddedBeam_1', 'EmbeddedBeam_2'})
-        # 13 result types in the first branch, 11 in the second (X is the same: Y and Z are not asked again),
+        # All 13 result types in both branches: equal X alone does not establish equal Y/Z or node order;
         # nothing per segment beyond the plan position of each pile.
-        self.assertEqual(output.whole, 24)
+        self.assertEqual(output.whole, 26)
         code, result = self.run_tree(WholeModel3DOutput(), self.selection(), '--per-phase')
         self.assertEqual(code, 0, result)
         self.assertEqual(len(result['data']), 6)
@@ -584,6 +612,30 @@ class Group3DTests(unittest.TestCase):
         self.assertEqual(code, 0, result)
         self.assertEqual(output.whole, 26)
         self.assertEqual(sorted(len(d['nodes']) for d in result['data']), [3, 3, 6, 6])
+
+    def test_changed_z_with_identical_x_does_not_reuse_old_levels(self):
+        output = WholeModel3DOutput()
+        one = output.one
+        def changed(obj, phase, rtype):
+            values = one(obj, phase, rtype)
+            return [v + 100 for v in values] if phase.key == 'Phase_4' and rtype == 'Z' else values
+        output.one = changed
+        code, result = self.run_tree(output, self.selection())
+        self.assertEqual(code, 0, result)
+        phases = {p['id']: p['name'] for p in result['phases']}
+        self.assertTrue(all(n[2] > 90 for d in result['data'] if phases[d['phase']] == 'Phase_4' for n in d['nodes']))
+
+    def test_changed_y_with_identical_x_reassigns_nodes(self):
+        output = WholeModel3DOutput()
+        one = output.one
+        def changed(obj, phase, rtype):
+            values = one(obj, phase, rtype)
+            return [v + 100 for v in values] if phase.key == 'Phase_4' and rtype == 'Y' else values
+        output.one = changed
+        code, result = self.run_tree(output, self.selection())
+        self.assertEqual(code, 0, result)
+        self.assertEqual([p['name'] for p in result['phases']], ['Phase_4'])
+        self.assertTrue(all(n[1] >= 100 for d in result['data'] for n in d['nodes']))
 
     def test_phase_without_piles_does_not_abandon_the_whole_model(self):
         output = WholeModel3DOutput()

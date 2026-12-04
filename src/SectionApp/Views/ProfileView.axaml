@@ -13,8 +13,14 @@
           <Button Classes="tool" Content="Открыть…" Command="{Binding OpenExportCommand}" ToolTip.Tip="Сохранённая эпюра или выгрузка PLAXIS (*.json)" />
           <Button Classes="tool" Content="Сохранить…" Command="{Binding SaveProjectCommand}" />
           <Button Classes="tool" Content="Протокол JSON…" Command="{Binding SaveProtocolCommand}" />
-          <Button Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
-                  ToolTip.Tip="Сваи в 3D в браузере: эпюры N, M, Q, армирование; после типизации — эпюра материалов" />
+          <SplitButton Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
+                       ToolTip.Tip="Открыть имеющиеся результаты без пересчёта. В меню — дополнительный расчёт эпюр для 3D.">
+            <SplitButton.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Рассчитать эпюры 3D…" Command="{Binding Prepare3DCommand}" />
+              </MenuFlyout>
+            </SplitButton.Flyout>
+          </SplitButton>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0">
           <ProgressBar Width="90" Value="{Binding Progress}" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
