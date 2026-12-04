@@ -8,10 +8,15 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+#if SVERKA_UNRESTRICTED_TEST
+        // Explicit QA build only; never use for the restricted distribution.
+        if (args.Contains("--test-startup-check", StringComparer.Ordinal)) return 0;
+#else
         string? marker = typeof(Program).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .SingleOrDefault(a => a.Key == "StartupMarker")?.Value;
         // Outside the corporate network the program does not start, silently.
         if (!CanStart(marker)) return 1;
+#endif
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

@@ -11,6 +11,11 @@
     <Product>Sverka</Product>
     <Title>Sverka</Title>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(SverkaUnrestrictedTest)' == 'true'">
+    <DefineConstants>$(DefineConstants);SVERKA_UNRESTRICTED_TEST</DefineConstants>
+    <Product>Sverka Test</Product>
+    <Title>Sverka Test</Title>
+  </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="StartupMarker" Value="$(SectionAppStartupMarker)" />
     <InternalsVisibleTo Include="SectionApp.Tests" />
