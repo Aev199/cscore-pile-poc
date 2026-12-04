@@ -1,10 +1,13 @@
 """Read-only export of PLAXIS 2D / 3D results for the section application.
 
 Run with the Python that ships with PLAXIS (it contains plxscripting):
+    python plaxis_export.py input-catalog --port 10000
+        Input phase list only, no Output or force reads;
     python plaxis_export.py input --port 10000 [--output-port 10001]
         the plates / embedded beam rows selected in Input (PLAXIS 3D: the
         embedded beams / beams, each one a pile of a group), results of every
-        phase except Safety, Output opened by Input (g_i.view);
+        phase except Safety, Output opened by Input (g_i.view); --request with
+        {"phase_names": ["Phase_1"]} restricts reads to explicitly selected phases;
     python plaxis_export.py catalog --port 10001
     python plaxis_export.py extract --port 10001 --request request.json
         the same directly from an open Output.
@@ -506,8 +509,20 @@ class Output:
 
 
 
-def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=None):
-    """Selected structures of Input, results of all non-Safety phases read from Output."""
+def input_catalog(g_i):
+    """Only Input metadata. Never opens Output or requests results, and needs no structure selection."""
+    rows = [PhaseRow(p) for p in g_i.Phases]
+    general = getattr(g_i, 'GeneralInfo', None)
+    return {
+        'info': {key: text(general, key) if general is not None else None
+                 for key in ('UnitForce', 'UnitLength', 'Version', 'Title')},
+        'phases': [dict(id=i, **row.info()) for i, row in enumerate(rows) if not row.safety],
+        'excluded_phases': [row.info() for row in rows if row.safety],
+    }
+
+
+def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=None, phase_names=None):
+    """Selected structures of Input, with optional explicit phase names; never read unselected phase results."""
     selected = []
     try:
         items = list(g_i.selection)
@@ -525,8 +540,19 @@ def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=Non
     log('Input: выделено ' + ', '.join(name for _, name in selected))
     phases = list(g_i.Phases)
     rows = [PhaseRow(p) for p in phases]
-    used = [p for p, r in zip(phases, rows) if not r.safety]
-    log(f'Input: фаз {len(phases)}, из них Safety {len(phases) - len(used)}; дерево: '
+    available = {r.name for r in rows if not r.safety}
+    if phase_names is not None:
+        if not isinstance(phase_names, list) or not phase_names or any(not isinstance(n, str) for n in phase_names):
+            raise ExportError('Отметьте хотя бы одну фазу перед чтением усилий')
+        if len(set(phase_names)) != len(phase_names) or set(phase_names) - available:
+            raise ExportError('Список выбранных фаз изменился или содержит Safety — обновите список фаз')
+        # Output envelopes include ancestors even when they were not selected. Explicit selection always
+        # reads simultaneous phase results, with no requests for unselected ancestors or branches.
+        per_phase = True
+    selected_rows = [r for r in rows if not r.safety and (phase_names is None or r.name in phase_names)]
+    selected_names = {r.name for r in selected_rows}
+    used = [p for p, r in zip(phases, rows) if r.name in selected_names]
+    log(f'Input: фаз {len(phases)}, выбрано {len(used)}, Safety {sum(r.safety for r in rows)}; дерево: '
         + ', '.join(f'{r.previous or "—"}→{r.name}' + (' (Safety)' if r.safety else '') for r in rows))
     log('Input: типы расчёта: ' + '; '.join(f'{r.name} {r.raw or "?"}' for r in rows))
     if not used:
@@ -553,7 +579,7 @@ def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=Non
     kind, resolved = resolve(output, selected)
     object_ids = [o[0] for o, _ in resolved]
     piles = {o[0]: pile for o, pile in resolved if pile is not None}
-    output.use_phases([r for r in rows if not r.safety])
+    output.use_phases(selected_rows)
     phase_ids = list(range(len(output.phases)))
     log(f'Чтение по фазам: элементов {len(object_ids)}, фаз {len(phase_ids)}')
     data = read_3d(output, phase_ids, resolved, {c: resolved[0][0][2][c] for c in output.columns}, output.columns) if output.is3d else None
@@ -836,7 +862,7 @@ def connect(port, program='Output'):
 
 def main(argv=None, connector=connect):
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=('input', 'catalog', 'extract'))
+    parser.add_argument('command', choices=('input', 'input-catalog', 'catalog', 'extract'))
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--output-port', type=int)
     parser.add_argument('--request')
@@ -844,8 +870,15 @@ def main(argv=None, connector=connect):
     parser.add_argument('--reuse-output-port', type=int, help='try an Output already open on this port first')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'input-catalog':
+            json.dump(input_catalog(connector(args.port, 'Input')), sys.stdout)
+            return 0
         if args.command == 'input':
-            json.dump(from_input(connector(args.port, 'Input'), connector, args.output_port, args.per_phase, args.reuse_output_port), sys.stdout)
+            phase_names = None
+            if args.request:
+                with open(args.request, encoding='utf-8') as f:
+                    phase_names = json.load(f).get('phase_names', [])
+            json.dump(from_input(connector(args.port, 'Input'), connector, args.output_port, args.per_phase, args.reuse_output_port, phase_names), sys.stdout)
             return 0
         output = Output(connector(args.port))
         if args.command == 'catalog':

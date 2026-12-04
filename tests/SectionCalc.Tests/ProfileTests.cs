@@ -110,7 +110,6 @@ public class ProfileTests(ITestOutputHelper output)
 
         // Check the peak: with the found areas every check passes, with 5 % less on the right face something fails.
         var basis = ProjectStore.Deserialize(ProjectStore.Serialize(p.Section));
-        basis.Conditions.ElementLengthM = 15;
         basis.Loads = peak.Station.Rsu.ToList();
         double K(double right)
         {
@@ -544,8 +543,8 @@ public class ProfileTests(ITestOutputHelper output)
             var sw = Stopwatch.StartNew();
             var d = PileTyping.Demand(p);
             output.WriteLine($"demand: {sw.Elapsed.TotalSeconds:0} s, {d.TablePoints} points");
-            // Heads 0, 0, −0,5, 0 and lengths 18, 18, 17,5, 16: three classes.
-            Assert.Equal(3, d.Classes);
+            // Different physical lengths share the calculation conditions entered for the section.
+            Assert.Equal(1, d.Classes);
             Assert.Equal(4, d.Piles.Count);
             Assert.All(d.Piles, x => Assert.All(x.As, a => Assert.True(a > 0)));
             // Pile 4 has the largest moments (×1,75 of pile 1).
@@ -828,7 +827,6 @@ public class ProfileTests(ITestOutputHelper output)
         var reduced = PileTyping.ZoneRows(d, type, zone, reduce: true);
         Assert.True(reduced.Count < rows.Count);
         var section = ProjectStore.Deserialize(ProjectStore.Serialize(p.Section));
-        section.Conditions.ElementLengthM = type.MaxLength;
         var full = RequiredReinforcement.KFor(section, rows, default);
         var fast = RequiredReinforcement.KFor(section, reduced, default);
         Assert.NotNull(full.K);

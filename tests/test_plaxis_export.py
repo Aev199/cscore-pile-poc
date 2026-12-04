@@ -167,6 +167,53 @@ class ExporterTests(unittest.TestCase):
 
 
 class InputTests(unittest.TestCase):
+    def test_phase_catalog_does_not_open_output_or_read_forces(self):
+        g_i = FakeInput([])
+        connections = []
+        def connect(port, program='Output'):
+            connections.append(program)
+            self.assertEqual(program, 'Input')
+            return g_i
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = plaxis_export.main(['input-catalog', '--port', '10000'], connector=connect)
+        result = json.loads(out.getvalue())
+        self.assertEqual(code, 0, result)
+        self.assertEqual(connections, ['Input'])
+        self.assertEqual([p['name'] for p in result['phases']], ['InitialPhase', 'Phase_1', 'Phase_2'])
+        self.assertEqual([p['name'] for p in result['excluded_phases']], ['Phase_3'])
+        self.assertIsNone(getattr(g_i, 'viewed', None))
+
+    def test_only_selected_phase_is_requested_even_when_envelopes_exist(self):
+        g_i = FakeInput([SimpleNamespace(Name=value('Plate_1'), _plx_type='Plate')])
+        output = FakeOutputSplit()
+        # Envelope types exist, but must never be requested when selecting individual phases.
+        output.ResultTypes = FakeOutputEnvelope().ResultTypes
+        for names in (['Phase_1'], ['Phase_2'], ['Phase_1', 'Phase_2']):
+            output.requested.clear()
+            with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as request:
+                json.dump({'phase_names': names}, request)
+            out = io.StringIO()
+            try:
+                with redirect_stdout(out):
+                    code = plaxis_export.main(['input', '--port', '10000', '--request', request.name],
+                        connector=lambda port, program='Output': g_i if program == 'Input' else output)
+            finally:
+                os.unlink(request.name)
+            result = json.loads(out.getvalue())
+            self.assertEqual(code, 0, result)
+            self.assertEqual({name for _, name in output.requested}, set(names))
+            self.assertEqual([p['name'] for p in result['phases']], names)
+            self.assertNotIn('mode', result)
+            self.assertEqual(g_i.viewed.Name.value, names[-1])
+
+    def test_empty_unknown_or_safety_selection_fails_before_output(self):
+        g_i = FakeInput([SimpleNamespace(Name=value('Plate_1'), _plx_type='Plate')])
+        for names in ([], ['missing'], ['Phase_3'], ['Phase_1', 'Phase_1']):
+            with self.assertRaises(plaxis_export.ExportError):
+                plaxis_export.from_input(g_i, lambda *args: self.fail('Output must not be opened'), phase_names=names)
+        self.assertIsNone(getattr(g_i, 'viewed', None))
+
     def test_selected_plate_is_read_from_output_without_safety_phases(self):
         output = FakeOutputSplit()
         code, result, g_i = run_input([SimpleNamespace(Name=value('Plate_1'), _plx_type='Plate')], output)
@@ -541,6 +588,20 @@ class WholeModel3DOutput(Fake3DOutput):
 
 
 class Group3DTests(unittest.TestCase):
+    def test_whole_model_route_reads_only_selected_phase(self):
+        output = WholeModel3DOutput()
+        requested = []
+        getresults = output.getresults
+        def track(*args):
+            requested.append(args[0].key if len(args) == 3 else args[1].key)
+            return getresults(*args)
+        output.getresults = track
+        g_i = tree_input(self.selection())
+        result = plaxis_export.from_input(g_i, lambda port: output, phase_names=['Phase_4'])
+        self.assertEqual(set(requested), {'Phase_4'})
+        self.assertEqual([p['name'] for p in result['phases']], ['Phase_4'])
+        self.assertEqual(len(result['data']), 2)
+
     def setUp(self):
         # The fakes have 3 elements: the whole-model route is taken from any number on.
         self.saved_min = plaxis_export.WHOLE_MODEL_MIN_OBJECTS

@@ -44,7 +44,7 @@ public sealed class PileDemands
     public required ProfileProject Project { get; init; }
     public required ForceProfile Forces { get; init; }
     public required IReadOnlyList<PileDemand> Piles { get; init; }
-    /// <summary>Piles of one class have the same length: one table of required areas (the length enters η).</summary>
+    /// <summary>Number of calculation-condition classes; shared section settings currently give one class.</summary>
     public required int Classes { get; init; }
     internal RequiredReinforcement.Prepared[] Prepared { get; init; } = [];
     /// <summary>Points of the tables computed by the engine.</summary>
@@ -70,7 +70,7 @@ public sealed record TypingResult(PileDemands Demands, IReadOnlyList<PileType> T
 /// Every pile of a group designed on its own and the piles gathered into a given number of reinforcement types.
 /// <list type="number">
 /// <item>The required area of the ring as a function of N and M (and Asw/sw of N and Q) is tabulated by the
-/// engine search over the range of the forces of the piles, per class of piles (length) and combination kind:
+/// engine search over the range of the forces of the piles, using the entered section conditions and combination kind:
 /// a hundred points instead of a search in every station of every pile.</item>
 /// <item>Each pile along its length: the largest area of its РСУ rows from the table.</item>
 /// <item>Types gather piles of any length and head: the envelope runs along the depth below the head. With a
@@ -167,16 +167,11 @@ public static class PileTyping
         var p = new ProfileProject { Title = project.Title, Section = project.Section, Source = project.Source, Phases = project.Phases, Settings = settings };
         var forces = ForceProfile.Build(p);
         var piles = forces.Piles;
-        // Classes: equal length (it enters η through l0); one table of required areas per class.
+        // All piles use the same calculation length and conditions entered in the section workspace.
+        // Their physical lengths still determine stations, cages and steel quantities, not solver settings.
         var classOf = new int[piles.Count];
-        var classes = new List<PileInfo>();
-        for (int i = 0; i < piles.Count; i++)
-        {
-            int c = classes.FindIndex(x => Math.Abs((x.Head - x.Tip) - (piles[i].Head - piles[i].Tip)) <= LevelTolerance);
-            if (c < 0) { classes.Add(piles[i]); c = classes.Count - 1; }
-            classOf[i] = c;
-        }
-        var prepared = classes.Select(c => RequiredReinforcement.Prepare(project, c.Head - c.Tip)).ToArray();
+        var classes = new List<PileInfo> { piles[0] };
+        var prepared = new[] { RequiredReinforcement.Prepare(project) };
         var stations = Enumerable.Range(0, piles.Count).Select(i => forces.Stations(p, i, allStates: true)).ToArray();
         bool shear = project.Section.Conditions.ShearCheck;
 
@@ -580,7 +575,6 @@ public static class PileTyping
             for (int round = 0; round < 4 && chosen.Count > 0; round++)
             {
                 var section = ProjectStore.Deserialize(ProjectStore.Serialize(d.Project.Section));
-                section.Conditions.ElementLengthM = type.MaxLength;
                 if (zone.PitchMm is double pitch) section.Conditions.ShearPitchMm = pitch;
                 section.Pile.BarCount = zone.Bars.Count; section.Pile.BarDiameterMm = zone.Bars.DiameterMm;
                 if (zone.SpiralMm is double sd) section.Pile.SpiralDiameterMm = sd;
@@ -622,7 +616,6 @@ public static class PileTyping
                     if (di <= 0) break;
                     var thinner = new BarSet(zone.Bars.Rows, zone.Bars.Count, BarSuggestion.Diameters[di - 1]);
                     var section = ProjectStore.Deserialize(ProjectStore.Serialize(d.Project.Section));
-                    section.Conditions.ElementLengthM = type.MaxLength;
                     if (zone.PitchMm is double pitch) section.Conditions.ShearPitchMm = pitch;
                     section.Pile.BarCount = thinner.Count; section.Pile.BarDiameterMm = thinner.DiameterMm;
                     if (zone.SpiralMm is double sd) section.Pile.SpiralDiameterMm = sd;

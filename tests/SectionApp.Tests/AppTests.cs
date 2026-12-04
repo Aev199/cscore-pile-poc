@@ -21,6 +21,59 @@ public static class TestApp
 // Real engine, real window: the user workflow from input to results.
 public class AppTests
 {
+    [AvaloniaFact]
+    public async Task PhaseSelectionPrecedesImportAndDoesNotReplaceLoadedProject()
+    {
+        var (window, vm) = Open(pile: false);
+        try
+        {
+            vm.ShowProfileCommand.Execute(null);
+            var p = vm.Profile;
+            p.UseExport(DemoExport());
+            string before = p.ProjectJson();
+            var catalog = new SectionCalc.Profile.PlaxisCatalog
+            {
+                Phases = [new() { Id = 1, Name = "Phase_1" }, new() { Id = 2, Name = "Phase_2" }, new() { Id = 3, Name = "Safety", CalcType = "Safety" }],
+            };
+            p.AdoptImportCatalog(catalog, fromInput: true);
+            Assert.Equal(2, p.ImportPhases.Count);
+            Assert.All(p.ImportPhases, row => Assert.False(row.Selected));
+            Assert.Equal(before, p.ProjectJson());
+            await p.LoadSelectionCommand.ExecuteAsync(null);
+            Assert.Contains("Отметьте хотя бы одну фазу", p.Errors);
+            p.ImportPhases[1].Selected = true;
+            p.AdoptImportCatalog(catalog, fromInput: true);
+            Assert.True(p.ImportPhases[1].Selected);
+            p.InputPort = "10010";
+            await p.LoadSelectionCommand.ExecuteAsync(null);
+            Assert.Contains("Сначала получите список фаз", p.Errors);
+            p.AdoptImportCatalog(catalog, fromInput: false);
+            Assert.All(p.ImportPhases, row => Assert.False(row.Selected));
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public void ProfileUsesSectionDimensionsAndCalculationConditions()
+    {
+        var (window, vm) = Open(pile: false);
+        try
+        {
+            vm.ShowProfileCommand.Execute(null);
+            var p = vm.Profile;
+            p.UseExport(DemoExport());
+            p.PanelWidth = "9"; // A legacy saved profile field must not override the current section.
+            vm.WallWidth = "1500"; vm.ElementLength = "3,25"; vm.MuX = "0,4"; vm.MuY = "0,7";
+            p.RefreshForces();
+            var project = SectionCalc.Profile.ProfileProject.Deserialize(p.ProjectJson());
+            Assert.Equal(1500, project.Section.Wall.WidthMm);
+            Assert.Equal(3.25, project.Section.Conditions.ElementLengthM);
+            Assert.Equal(0.4, project.Section.Conditions.MuX);
+            Assert.Equal(0.7, project.Section.Conditions.MuY);
+        }
+        finally { window.Close(); }
+    }
+
     /// <summary>Window in the geotechnical mode (pile or wall) or, with <paramref name="custom"/>, in the arbitrary section mode.</summary>
     static (MainWindow, MainViewModel) Open(bool pile = true, bool custom = false)
     {
