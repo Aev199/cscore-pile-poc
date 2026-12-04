@@ -167,22 +167,16 @@ public static class PileTyping
         var p = new ProfileProject { Title = project.Title, Section = project.Section, Source = project.Source, Phases = project.Phases, Settings = settings };
         var forces = ForceProfile.Build(p);
         var piles = forces.Piles;
-        // Classes: equal length (it enters η through l0); one table of required areas per class.
+        // Geometry lengths do not enter member checks: all piles share the user-defined section conditions.
         var classOf = new int[piles.Count];
-        var classes = new List<PileInfo>();
-        for (int i = 0; i < piles.Count; i++)
-        {
-            int c = classes.FindIndex(x => Math.Abs((x.Head - x.Tip) - (piles[i].Head - piles[i].Tip)) <= LevelTolerance);
-            if (c < 0) { classes.Add(piles[i]); c = classes.Count - 1; }
-            classOf[i] = c;
-        }
-        var prepared = classes.Select(c => RequiredReinforcement.Prepare(project, c.Head - c.Tip)).ToArray();
+        int classCount = 1;
+        var prepared = new[] { RequiredReinforcement.Prepare(project) };
         var stations = Enumerable.Range(0, piles.Count).Select(i => forces.Stations(p, i, allStates: true)).ToArray();
         bool shear = project.Section.Conditions.ShearCheck;
 
         // Table points per class and combination kind over the range of the rows.
         var jobs = new List<(int Class, (bool, bool, bool) Kind, bool Shear, LoadRow Like, double[] X, double[] Y)>();
-        for (int c = 0; c < classes.Count; c++)
+        for (int c = 0; c < classCount; c++)
         {
             var rows = Enumerable.Range(0, piles.Count).Where(i => classOf[i] == c).SelectMany(i => stations[i]).SelectMany(s => s.Rsu).ToList();
             foreach (var kind in rows.GroupBy(Kind))
@@ -246,7 +240,7 @@ public static class PileTyping
         }
         return new PileDemands
         {
-            Project = project, Forces = forces, Piles = demands, Classes = classes.Count, Prepared = prepared,
+            Project = project, Forces = forces, Piles = demands, Classes = classCount, Prepared = prepared,
             TablePoints = total, ShearChecked = shear,
         };
     }
@@ -580,7 +574,6 @@ public static class PileTyping
             for (int round = 0; round < 4 && chosen.Count > 0; round++)
             {
                 var section = ProjectStore.Deserialize(ProjectStore.Serialize(d.Project.Section));
-                section.Conditions.ElementLengthM = type.MaxLength;
                 if (zone.PitchMm is double pitch) section.Conditions.ShearPitchMm = pitch;
                 section.Pile.BarCount = zone.Bars.Count; section.Pile.BarDiameterMm = zone.Bars.DiameterMm;
                 if (zone.SpiralMm is double sd) section.Pile.SpiralDiameterMm = sd;
@@ -622,7 +615,6 @@ public static class PileTyping
                     if (di <= 0) break;
                     var thinner = new BarSet(zone.Bars.Rows, zone.Bars.Count, BarSuggestion.Diameters[di - 1]);
                     var section = ProjectStore.Deserialize(ProjectStore.Serialize(d.Project.Section));
-                    section.Conditions.ElementLengthM = type.MaxLength;
                     if (zone.PitchMm is double pitch) section.Conditions.ShearPitchMm = pitch;
                     section.Pile.BarCount = thinner.Count; section.Pile.BarDiameterMm = thinner.DiameterMm;
                     if (zone.SpiralMm is double sd) section.Pile.SpiralDiameterMm = sd;

@@ -291,7 +291,7 @@ public partial class ProfileViewModel : ObservableObject
     // ---- state ----
     [ObservableProperty] Bitmap? chart;
     public ObservableCollection<StationRowViewModel> Stations { get; } = [];
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(LoadSelectionCommand), nameof(LoadForcesCommand), nameof(CalculateCommand), nameof(ExportRevitCommand), nameof(MovePilesCommand), nameof(NewTypeCommand), nameof(ToggleLockCommand), nameof(Open3DCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(LoadSelectionCommand), nameof(LoadForcesCommand), nameof(CalculateCommand), nameof(ExportRevitCommand), nameof(MovePilesCommand), nameof(NewTypeCommand), nameof(ToggleLockCommand), nameof(Open3DCommand), nameof(TransferCombinationsCommand))]
     bool isBusy;
     [ObservableProperty] double progress;
     [ObservableProperty] string status = "";
@@ -312,7 +312,7 @@ public partial class ProfileViewModel : ObservableObject
         if (!loading && e.PropertyName is nameof(ForceUnit) or nameof(LengthUnit) or nameof(MomentSignIndex)) Confirmed = false;
         if (!loading && e.PropertyName is nameof(ForceUnit) or nameof(LengthUnit) or nameof(PileSpacing) or nameof(StationStep)
                 or nameof(MinPercent) or nameof(ServiceDivisor) or nameof(SustainedShare) or nameof(MomentSignIndex) or nameof(Confirmed)
-                or nameof(IgnoreAxialForce) or nameof(ExcavationIndex) or nameof(AlignPileHeads) or nameof(PanelWidth) or nameof(ModeIndex)
+                or nameof(IgnoreAxialForce) or nameof(ExcavationIndex) or nameof(AlignPileHeads) or nameof(ModeIndex)
                 or nameof(TypeCount) or nameof(SkipInactiveZeroN) or nameof(CageIndex) or nameof(ExhaustiveStates))
             Changed();
     }
@@ -367,8 +367,7 @@ public partial class ProfileViewModel : ObservableObject
             if (int.TryParse(TypeCount.Trim(), out int k) && k >= 1) s.TypeCount = k; else e.Add("Число типов — целое число от 1");
             if (Scenario != ProfileScenario.Piles3D) e.Add("Типизация — для свай из PLAXIS 3D (сценарий «Сваи — PLAXIS 3D»)");
         }
-        if (IsWall) { s.PanelWidthM = D(PanelWidth, "Ширина захватки"); if (s.PanelWidthM <= 0) e.Add("Ширина захватки должна быть больше 0"); }
-        else if (Scenario == ProfileScenario.RetainingPiles && s.PileSpacingM <= 0) e.Add("Шаг свай должен быть больше 0");
+        if (Scenario == ProfileScenario.RetainingPiles && s.PileSpacingM <= 0) e.Add("Шаг свай должен быть больше 0");
         s.PeakCuts = PeakCuts.Select((c, i) => c.ToModel(e, i + 1)).OfType<PeakCut>().ToList();
         if (s.StationStepM <= 0) e.Add("Шаг сечений должен быть больше 0");
         if (s.ServiceDivisor <= 0) e.Add("γf для нормативных усилий должен быть больше 0");
@@ -403,10 +402,10 @@ public partial class ProfileViewModel : ObservableObject
         if (project.Source is null || !ReadSettings(e)) { Errors = string.Join("\n", e); return; }
         if (main.TryBuild(out var se, quiet: true) is { } section) project.Section = section;
         else { Errors = "Сечение: " + string.Join("; ", se); return; }
-        // Diaphragm wall: the section is one panel, its width b is the panel width.
-        if (IsWall && project.Settings.PanelWidthM > 0) project.Section.Wall.WidthMm = project.Settings.PanelWidthM * 1000;
+        // The section owns geometry and calculation parameters; profile settings only convert forces.
+        if (IsWall) { project.Settings.PanelWidthM = project.Section.Wall.WidthMm / 1000; PanelWidth = S(project.Settings.PanelWidthM); }
         SectionText = SectionSummary(project.Section);
-        if (result is not null && Key() != resultKey) ResultIsStale = true;
+        if (HasResult && Key() != resultKey) ResultIsStale = true;
         try
         {
             forces = ForceProfile.Build(project);
@@ -831,18 +830,42 @@ public partial class ProfileViewModel : ObservableObject
         return sb.ToString();
     }
 
-    string Key() => ProjectStore.Serialize(project.Section) + JsonSerializer.Serialize(project.Settings) + JsonSerializer.Serialize(project.Phases);
+    string Key()
+    {
+        // Manual section combinations are not profile inputs. Transferring forces does not invalidate a profile.
+        var section = ProjectStore.Deserialize(ProjectStore.Serialize(project.Section));
+        section.Loads.Clear();
+        return ProjectStore.Serialize(section) + JsonSerializer.Serialize(project.Settings) + JsonSerializer.Serialize(project.Phases);
+    }
 
     static string SectionSummary(SectionProject p)
     {
         static string Face(WallFace f) => (f.Rows > 1 ? $"{f.Rows}×" : "") + $"{f.BarCount}Ø{f.BarDiameterMm:0}";
-        return p.Kind == SectionKind.Pile
+        return (p.Kind == SectionKind.Pile
             ? $"Сечение: БНС Ø{p.Pile.DiameterMm:0}, {p.Pile.BarCount}Ø{p.Pile.BarDiameterMm:0}, {p.ConcreteClass}, {p.RebarClass}"
             : $"Сечение: СВГ b×h = {p.Wall.WidthMm:0}×{p.Wall.ThicknessMm:0} (b — захватка), грань «+» {Face(p.Wall.PositiveFace)}, "
-              + $"грань «−» {Face(p.Wall.NegativeFace)}, {p.ConcreteClass}, {p.RebarClass}";
+              + $"грань «−» {Face(p.Wall.NegativeFace)}, {p.ConcreteClass}, {p.RebarClass}")
+            + $" · L={p.Conditions.ElementLengthM:0.###} м; l₀,x={p.Conditions.L0xM:0.###} м; l₀,y={p.Conditions.L0yM:0.###} м (из «Сечение»)";
     }
 
     bool CanRun() => !IsBusy;
+
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    async Task TransferCombinations()
+    {
+        if (main.IsBusy) { Errors = "Завершите расчёт сечения"; return; }
+        RefreshForces();
+        if (forces is null) { if (Errors.Length == 0) Errors = "Загрузите усилия PLAXIS"; return; }
+        if (!await ConfirmCalculationForces()) return;
+        try
+        {
+            var rows = forces!.AllCombinations(project);
+            if (rows.Count == 0) { Errors = "Нет сочетаний выбранных стадий"; return; }
+            main.ImportProfileLoads(rows);
+            Status = $"Передано сочетаний: {rows.Count}";
+        }
+        catch (Exception ex) { Errors = "Не удалось передать сочетания: " + ex.Message; }
+    }
 
     // ---- PLAXIS ----
 

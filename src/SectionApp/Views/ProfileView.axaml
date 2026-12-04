@@ -13,6 +13,7 @@
           <Button Classes="tool" Content="Открыть…" Command="{Binding OpenExportCommand}" ToolTip.Tip="Сохранённая эпюра или выгрузка PLAXIS (*.json)" />
           <Button Classes="tool" Content="Сохранить…" Command="{Binding SaveProjectCommand}" />
           <Button Classes="tool" Content="Протокол JSON…" Command="{Binding SaveProtocolCommand}" />
+          <Button Classes="tool" Content="Все РСУ → Сечение" Command="{Binding TransferCombinationsCommand}" ToolTip.Tip="Заменить таблицу усилий сечения всеми состояниями выбранных стадий (без сокращения). Используется исходное сечение, не каркасы отдельных зон. Прежнюю таблицу можно восстановить." />
           <Button Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
                   ToolTip.Tip="Сваи в 3D в браузере: эпюры N, M, Q, армирование; после типизации — эпюра материалов" />
         </StackPanel>
@@ -115,7 +116,7 @@
                 <ComboBox ItemsSource="{Binding ScenarioOptions}" SelectedIndex="{Binding ScenarioIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6" IsVisible="{Binding !Is3D}"
                           ToolTip.Tip="Сценарий задаёт тип сечения (СВГ или БНС) и пересчёт усилий PLAXIS на элемент" />
                 <c:Field Header="Ширина захватки, м" IsVisible="{Binding IsWall}" ToolTip.Tip="Усилия Plate — на 1 п.м; СВГ рассчитывается на захватку: b = ширина захватки">
-                  <TextBox Text="{Binding PanelWidth}" />
+                  <TextBox Text="{Binding PanelWidth}" IsReadOnly="True" ToolTip.Tip="Ширина берётся из режима Сечение (b)" />
                 </c:Field>
                 <c:Field Header="Шаг свай, м" IsVisible="{Binding ShowPileSpacing}" ToolTip.Tip="Усилия Plate / Embedded beam row — на 1 п.м; на сваю = × шаг">
                   <TextBox Text="{Binding PileSpacing}" />

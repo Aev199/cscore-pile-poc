@@ -44,10 +44,44 @@ public class ProfileTests(ITestOutputHelper output)
         p.Section = SectionProject.Example(SectionKind.Wall);
         p.Section.Wall.WidthMm = 1000; p.Section.Wall.ThicknessMm = 600;
         p.Section.Conditions.MuX = 0.7; p.Section.Conditions.MuY = 0.7;
+        p.Section.Conditions.ElementLengthM = 15; p.Section.Conditions.OnePlane = true;
         p.UseSource(WallExport());
         p.Settings.Confirmed = true;
         p.Settings.StationStepM = 1.5;
         return p;
+    }
+
+    [Fact]
+    public void ProfileUsesUserConditionsAndExportsAllSimultaneousStates()
+    {
+        var p = new ProfileProject { Section = SectionProject.Example(SectionKind.Pile) };
+        p.UseSource(GroupExport(envelope: false));
+        p.Section.Conditions.ElementLengthM = 6;
+        p.Section.Conditions.MuX = 0.8;
+        p.Section.Conditions.MuY = 1.1;
+        p.Section.Conditions.OnePlane = false;
+        p.Settings.ServiceDivisor = 1.2;
+        p.Settings.SustainedShare = 0.7;
+        p.Phases[1].ShortTerm = true;
+        var forces = ForceProfile.Build(p);
+        Assert.NotEqual(6d, forces.Length);
+        var prepared = RequiredReinforcement.Prepare(p);
+        Assert.Equal(6d, prepared.Section.Conditions.ElementLengthM);
+        Assert.Equal(0.8, prepared.Section.Conditions.MuX);
+        Assert.Equal(1.1, prepared.Section.Conditions.MuY);
+        Assert.False(prepared.Section.Conditions.OnePlane);
+        var rows = forces.AllCombinations(p);
+        Assert.Equal(forces.Samples.Count, rows.Count);
+        Assert.Equal(rows.Count, rows.Select(r => r.Name).Distinct().Count());
+        Assert.All(rows, r => { Assert.Equal(1.2, r.LoadFactor); Assert.Equal(0.7, r.SustainedShare); });
+        Assert.Contains(rows, r => r.ShortTerm && r.Name.Contains("Phase_2"));
+        Assert.Contains(rows, r => r.Name.Contains("EmbeddedBeam_2") && Math.Abs(r.Mx - 200) < 1e-6 && r.N == -200);
+        p.Settings.StationStepM = 12;
+        var result = RequiredReinforcement.Check(p);
+        var st = result.Stations.First(s => s.K != null);
+        var section = ProjectStore.Deserialize(ProjectStore.Serialize(p.Section));
+        var check = RequiredReinforcement.KFor(section, st.Station.Rsu, default);
+        Assert.Equal(check.K!.Value, st.K!.Value, 9);
     }
 
     [Fact]
@@ -110,7 +144,6 @@ public class ProfileTests(ITestOutputHelper output)
 
         // Check the peak: with the found areas every check passes, with 5 % less on the right face something fails.
         var basis = ProjectStore.Deserialize(ProjectStore.Serialize(p.Section));
-        basis.Conditions.ElementLengthM = 15;
         basis.Loads = peak.Station.Rsu.ToList();
         double K(double right)
         {
@@ -828,7 +861,6 @@ public class ProfileTests(ITestOutputHelper output)
         var reduced = PileTyping.ZoneRows(d, type, zone, reduce: true);
         Assert.True(reduced.Count < rows.Count);
         var section = ProjectStore.Deserialize(ProjectStore.Serialize(p.Section));
-        section.Conditions.ElementLengthM = type.MaxLength;
         var full = RequiredReinforcement.KFor(section, rows, default);
         var fast = RequiredReinforcement.KFor(section, reduced, default);
         Assert.NotNull(full.K);

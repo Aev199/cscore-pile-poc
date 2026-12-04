@@ -90,6 +90,38 @@ public class AppTests
     }
 
     [AvaloniaFact]
+    public async Task TransferAllProfileCombinationsPreservesSectionAndCanRestoreLoads()
+    {
+        var (window, vm) = Open();
+        try
+        {
+            vm.ElementLength = "6";
+            vm.MuX = "0,8";
+            vm.OnePlane = true;
+            vm.ShowProfileCommand.Execute(null);
+            var profile = vm.Profile;
+            string root = AppContext.BaseDirectory;
+            while (!Directory.Exists(Path.Combine(root, "examples", "profile"))) root = Path.GetDirectoryName(root)!;
+            profile.UseExport(SectionCalc.Profile.PlaxisBridge.Parse(
+                File.ReadAllText(Path.Combine(root, "examples", "profile", "pile-group-3d.plaxis.json"))));
+            profile.Confirm();
+            var before = vm.TryBuild(out _, quiet: true)!;
+            var p = SectionCalc.Profile.ProfileProject.Deserialize(profile.ProjectJson());
+            int expected = SectionCalc.Profile.ForceProfile.Build(p).AllCombinations(p).Count;
+            await profile.TransferCombinationsCommand.ExecuteAsync(null);
+            Assert.True(vm.IsSectionMode, profile.Errors);
+            var after = vm.TryBuild(out _, quiet: true)!;
+            Assert.Equal(expected, after.Loads.Count);
+            Assert.Equal(before.Conditions.ElementLengthM, after.Conditions.ElementLengthM);
+            Assert.Equal(before.Conditions.MuX, after.Conditions.MuX);
+            Assert.Equal(before.Conditions.OnePlane, after.Conditions.OnePlane);
+            vm.RestoreProfileLoadsCommand.Execute(null);
+            Assert.Equal(before.Loads.Count, vm.Loads.Count);
+        }
+        finally { window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Unpartitioned3DViewIncludesRequiredAndAcceptedAreas()
     {
         var (window, vm) = Open();

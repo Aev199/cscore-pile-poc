@@ -31,9 +31,6 @@ public static class RequiredReinforcement
         var forces = ForceProfile.Build(project);
         var stations = forces.Stations(project);
         var section = Clone(project.Section);
-        section.Conditions.ElementLengthM = Math.Max(0.1, Math.Round(forces.Length, 3));
-        // A wall from Plate is a strip of a plane-strain model: it bends only in its own plane.
-        section.Conditions.OnePlane = section.Kind == SectionKind.Wall;
         FixLayout(section, project.Settings.MaxBarDiameterMm);
         var problems = RequestBuilder.Validate(WithLoads(section, [new LoadRow { Name = "проверка", N = -1 }]));
         if (problems.Count > 0) throw new InvalidOperationException("Сечение: " + string.Join("; ", problems));
@@ -57,8 +54,6 @@ public static class RequiredReinforcement
         var forces = ForceProfile.Build(project);
         var stations = forces.Stations(project, allStates: true);
         var section = Clone(project.Section);
-        section.Conditions.ElementLengthM = Math.Max(0.1, Math.Round(forces.Length, 3));
-        section.Conditions.OnePlane = section.Kind == SectionKind.Wall;
         var problems = RequestBuilder.Validate(WithLoads(section, [new LoadRow { Name = "проверка", N = -1 }]));
         if (problems.Count > 0) throw new InvalidOperationException("Сечение: " + string.Join("; ", problems));
         double right, left;
@@ -111,11 +106,9 @@ public static class RequiredReinforcement
         public double MaxArea => Faces[0].Max;
     }
 
-    internal static Prepared Prepare(ProfileProject project, double lengthM)
+    internal static Prepared Prepare(ProfileProject project)
     {
         var section = Clone(project.Section);
-        section.Conditions.ElementLengthM = Math.Max(0.1, Math.Round(lengthM, 3));
-        section.Conditions.OnePlane = section.Kind == SectionKind.Wall;
         FixLayout(section, project.Settings.MaxBarDiameterMm);
         var problems = RequestBuilder.Validate(WithLoads(section, [new LoadRow { Name = "проверка", N = -1 }]));
         if (problems.Count > 0) throw new InvalidOperationException("Сечение: " + string.Join("; ", problems));
@@ -162,7 +155,7 @@ public static class RequiredReinforcement
         Check(shearOnly, false);
         var assessment = Assess(found);
         return (assessment.Status == "indeterminate" ? null : assessment.K,
-            assessment.Note ?? (assessment.Governing is { } gov ? $"{gov.Title} · {gov.Combination}" : null));
+            assessment.Governing is { } gov ? $"{gov.Title} · {gov.Combination}" + (assessment.Note is null ? "" : $"; {assessment.Note}") : assessment.Note);
     }
 
     internal sealed record Assessment(string Status, double? K, CheckRow? Governing, string? Note);
