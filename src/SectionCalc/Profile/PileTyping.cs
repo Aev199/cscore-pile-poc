@@ -245,14 +245,16 @@ public static class PileTyping
         };
     }
 
-    static bool IsShear(string governing) => governing.Contains("наклон", StringComparison.OrdinalIgnoreCase)
-        || governing.Contains("поперечн", StringComparison.OrdinalIgnoreCase);
+    static string CheckTitle(string governing) => governing.Split(" · ", 2, StringSplitOptions.None)[0].Split(';', 2)[0];
+
+    static bool IsShear(string governing) => CheckTitle(governing).Contains("наклон", StringComparison.OrdinalIgnoreCase)
+        || CheckTitle(governing).Contains("поперечн", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Short name of the governing check for the cages: Q, N,M, трещ., уст.</summary>
     public static string Short(string? governing) => governing is null ? ""
         : IsShear(governing) ? "Q"
-        : governing.Contains("трещин", StringComparison.OrdinalIgnoreCase) ? "трещ."
-        : governing.Contains("устойч", StringComparison.OrdinalIgnoreCase) ? "уст."
+        : CheckTitle(governing).Contains("трещин", StringComparison.OrdinalIgnoreCase) ? "трещ."
+        : CheckTitle(governing).Contains("устойч", StringComparison.OrdinalIgnoreCase) ? "уст."
         : "N,M";
 
     /// <summary>Spiral (pile) diameter for the required Asw/sw, cm²/m: two legs at the adopted pitch.</summary>

@@ -81,7 +81,51 @@ public class ProfileTests(ITestOutputHelper output)
         var st = result.Stations.First(s => s.K != null);
         var section = ProjectStore.Deserialize(ProjectStore.Serialize(p.Section));
         var check = RequiredReinforcement.KFor(section, st.Station.Rsu, default);
-        Assert.Equal(check.K!.Value, st.K!.Value, 9);
+        Assert.Equal(check.K, st.K);
+    }
+
+    [Fact]
+    public void PileCheckDoesNotReplaceSixMetresWithGeometricLength()
+    {
+        var p = new ProfileProject { Section = SectionProject.Example(SectionKind.Pile) };
+        var export = GroupExport(envelope: false);
+        foreach (var series in export.Data)
+            foreach (var node in series.Nodes)
+            {
+                node[2] *= 20.3 / 12;
+                node[3] = -2667; node[4] = 800; node[5] = node[6] = node[7] = 0;
+            }
+        p.UseSource(export);
+        var s = p.Section;
+        s.Pile.DiameterMm = 880; s.Pile.CoverReference = CoverReference.Bar;
+        s.Pile.CoverMm = 93; s.Pile.BarCount = 20; s.Pile.BarDiameterMm = 25;
+        s.Pile.SpiralDiameterMm = 12;
+        s.ConcreteClass = "B35"; s.RebarClass = "A500"; s.Concrete.Gb5 = 0.68;
+        s.Conditions.ElementLengthM = 6; s.Conditions.MuX = s.Conditions.MuY = 1;
+        s.Conditions.ShearCheck = false;
+        s.Loads = [new LoadRow { Name = "manual", N = -2667, Mx = 800 }];
+        p.Settings.Mode = ProfileMode.Check; p.Settings.StationStepM = 25;
+        var manual = RequiredReinforcement.KFor(s, s.Loads, default);
+        Assert.NotNull(manual.K);
+        var demand = PileTyping.ForCheck(p);
+        var types = SavedPileType.Restore(demand, [PileTyping.GivenType(demand, [0, 1])], true);
+        var checkedTypes = PileTyping.Verify(types, redesign: false);
+        Assert.Equal(manual.K!.Value, checkedTypes.Types[0].Zones[0].K!.Value, 8);
+        var profile = RequiredReinforcement.Check(p);
+        Assert.All(profile.Stations.Where(st => st.K is not null), st => Assert.Equal(manual.K!.Value, st.K!.Value, 8));
+        var longSection = ProjectStore.Deserialize(ProjectStore.Serialize(s));
+        longSection.Conditions.ElementLengthM = 20.3;
+        var longer = Engine.Check(longSection).Rows.Where(r => r.CheckId == "normal_member_strength").Max(r => r.Utilization);
+        Assert.True(longer > 1);
+        Assert.Equal(6d, s.Conditions.ElementLengthM);
+    }
+
+    [Fact]
+    public void GoverningCheckLabelIgnoresIncompleteCheckWarning()
+    {
+        Assert.Equal("N,M", PileTyping.Short("Прочность нормального сечения с учётом прогиба · Phase_12; Не завершена проверка: Ширина раскрытия трещин, продолжительное"));
+        Assert.Equal("трещ.", PileTyping.Short("Ширина раскрытия трещин, продолжительное · Phase_12"));
+        Assert.Equal("Q", PileTyping.Short("Прочность наклонного сечения на Q · Phase_12"));
     }
 
     [Fact]
@@ -577,8 +621,8 @@ public class ProfileTests(ITestOutputHelper output)
             var sw = Stopwatch.StartNew();
             var d = PileTyping.Demand(p);
             output.WriteLine($"demand: {sw.Elapsed.TotalSeconds:0} s, {d.TablePoints} points");
-            // Heads 0, 0, −0,5, 0 and lengths 18, 18, 17,5, 16: three classes.
-            Assert.Equal(3, d.Classes);
+            // Geometric lengths differ, but the calculation conditions are shared.
+            Assert.Equal(1, d.Classes);
             Assert.Equal(4, d.Piles.Count);
             Assert.All(d.Piles, x => Assert.All(x.As, a => Assert.True(a > 0)));
             // Pile 4 has the largest moments (×1,75 of pile 1).
