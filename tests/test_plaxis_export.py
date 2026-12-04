@@ -95,6 +95,34 @@ def run_input(selection, output):
 
 
 class ExporterTests(unittest.TestCase):
+    def test_remote_names_are_read_once_per_object_and_phase(self):
+        class Counted:
+            def __init__(self, text):
+                self.text, self.reads = text, 0
+            @property
+            def value(self):
+                self.reads += 1
+                return self.text
+        g = FakeOutput()
+        g.plate.Name = Counted('Plate_1')
+        for phase in g.Phases:
+            phase.Name = Counted(phase.Name.value)
+        output = plaxis_export.Output(g)
+        output.extract([0], [0, 1])
+        self.assertEqual(g.plate.Name.reads, 1)
+        self.assertEqual([p.Name.reads for p in g.Phases], [1, 1])
+
+    def test_empty_inactive_x_does_not_request_other_results(self):
+        g = FakeOutput()
+        requested = []
+        def empty(obj, phase, rtype, location):
+            requested.append(rtype)
+            return []
+        g.getresults = empty
+        result = plaxis_export.Output(g).extract([0], [0], skip_inactive=True)
+        self.assertEqual(result['data'], [])
+        self.assertEqual(requested, ['X'])
+
     def test_catalog_lists_plates_embedded_rows_phases_and_units(self):
         code, result = run(['catalog', '--port', '10001'], FakeOutput())
         self.assertEqual(code, 0)
@@ -139,6 +167,53 @@ class ExporterTests(unittest.TestCase):
 
 
 class InputTests(unittest.TestCase):
+    def test_phase_catalog_does_not_open_output_or_read_forces(self):
+        g_i = FakeInput([])
+        connections = []
+        def connect(port, program='Output'):
+            connections.append(program)
+            self.assertEqual(program, 'Input')
+            return g_i
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = plaxis_export.main(['input-catalog', '--port', '10000'], connector=connect)
+        result = json.loads(out.getvalue())
+        self.assertEqual(code, 0, result)
+        self.assertEqual(connections, ['Input'])
+        self.assertEqual([p['name'] for p in result['phases']], ['InitialPhase', 'Phase_1', 'Phase_2'])
+        self.assertEqual([p['name'] for p in result['excluded_phases']], ['Phase_3'])
+        self.assertIsNone(getattr(g_i, 'viewed', None))
+
+    def test_only_selected_phase_is_requested_even_when_envelopes_exist(self):
+        g_i = FakeInput([SimpleNamespace(Name=value('Plate_1'), _plx_type='Plate')])
+        output = FakeOutputSplit()
+        # Envelope types exist, but must never be requested when selecting individual phases.
+        output.ResultTypes = FakeOutputEnvelope().ResultTypes
+        for names in (['Phase_1'], ['Phase_2'], ['Phase_1', 'Phase_2']):
+            output.requested.clear()
+            with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as request:
+                json.dump({'phase_names': names}, request)
+            out = io.StringIO()
+            try:
+                with redirect_stdout(out):
+                    code = plaxis_export.main(['input', '--port', '10000', '--request', request.name],
+                        connector=lambda port, program='Output': g_i if program == 'Input' else output)
+            finally:
+                os.unlink(request.name)
+            result = json.loads(out.getvalue())
+            self.assertEqual(code, 0, result)
+            self.assertEqual({name for _, name in output.requested}, set(names))
+            self.assertEqual([p['name'] for p in result['phases']], names)
+            self.assertNotIn('mode', result)
+            self.assertEqual(g_i.viewed.Name.value, names[-1])
+
+    def test_empty_unknown_or_safety_selection_fails_before_output(self):
+        g_i = FakeInput([SimpleNamespace(Name=value('Plate_1'), _plx_type='Plate')])
+        for names in ([], ['missing'], ['Phase_3'], ['Phase_1', 'Phase_1']):
+            with self.assertRaises(plaxis_export.ExportError):
+                plaxis_export.from_input(g_i, lambda *args: self.fail('Output must not be opened'), phase_names=names)
+        self.assertIsNone(getattr(g_i, 'viewed', None))
+
     def test_selected_plate_is_read_from_output_without_safety_phases(self):
         output = FakeOutputSplit()
         code, result, g_i = run_input([SimpleNamespace(Name=value('Plate_1'), _plx_type='Plate')], output)
@@ -513,6 +588,20 @@ class WholeModel3DOutput(Fake3DOutput):
 
 
 class Group3DTests(unittest.TestCase):
+    def test_whole_model_route_reads_only_selected_phase(self):
+        output = WholeModel3DOutput()
+        requested = []
+        getresults = output.getresults
+        def track(*args):
+            requested.append(args[0].key if len(args) == 3 else args[1].key)
+            return getresults(*args)
+        output.getresults = track
+        g_i = tree_input(self.selection())
+        result = plaxis_export.from_input(g_i, lambda port: output, phase_names=['Phase_4'])
+        self.assertEqual(set(requested), {'Phase_4'})
+        self.assertEqual([p['name'] for p in result['phases']], ['Phase_4'])
+        self.assertEqual(len(result['data']), 2)
+
     def setUp(self):
         # The fakes have 3 elements: the whole-model route is taken from any number on.
         self.saved_min = plaxis_export.WHOLE_MODEL_MIN_OBJECTS
@@ -565,9 +654,9 @@ class Group3DTests(unittest.TestCase):
         self.assertEqual(sorted(len(d['nodes']) for d in result['data']), [3, 3, 6, 6])
         objects = {o['id']: o['pile'] for o in result['objects']}
         self.assertEqual({objects[d['object']] for d in result['data']}, {'EmbeddedBeam_1', 'EmbeddedBeam_2'})
-        # 13 result types in the first branch, 11 in the second (X is the same: Y and Z are not asked again),
+        # All 13 result types in both branches: equal X alone does not establish equal Y/Z or node order;
         # nothing per segment beyond the plan position of each pile.
-        self.assertEqual(output.whole, 24)
+        self.assertEqual(output.whole, 26)
         code, result = self.run_tree(WholeModel3DOutput(), self.selection(), '--per-phase')
         self.assertEqual(code, 0, result)
         self.assertEqual(len(result['data']), 6)
@@ -584,6 +673,30 @@ class Group3DTests(unittest.TestCase):
         self.assertEqual(code, 0, result)
         self.assertEqual(output.whole, 26)
         self.assertEqual(sorted(len(d['nodes']) for d in result['data']), [3, 3, 6, 6])
+
+    def test_changed_z_with_identical_x_does_not_reuse_old_levels(self):
+        output = WholeModel3DOutput()
+        one = output.one
+        def changed(obj, phase, rtype):
+            values = one(obj, phase, rtype)
+            return [v + 100 for v in values] if phase.key == 'Phase_4' and rtype == 'Z' else values
+        output.one = changed
+        code, result = self.run_tree(output, self.selection())
+        self.assertEqual(code, 0, result)
+        phases = {p['id']: p['name'] for p in result['phases']}
+        self.assertTrue(all(n[2] > 90 for d in result['data'] if phases[d['phase']] == 'Phase_4' for n in d['nodes']))
+
+    def test_changed_y_with_identical_x_reassigns_nodes(self):
+        output = WholeModel3DOutput()
+        one = output.one
+        def changed(obj, phase, rtype):
+            values = one(obj, phase, rtype)
+            return [v + 100 for v in values] if phase.key == 'Phase_4' and rtype == 'Y' else values
+        output.one = changed
+        code, result = self.run_tree(output, self.selection())
+        self.assertEqual(code, 0, result)
+        self.assertEqual([p['name'] for p in result['phases']], ['Phase_4'])
+        self.assertTrue(all(n[1] >= 100 for d in result['data'] for n in d['nodes']))
 
     def test_phase_without_piles_does_not_abandon_the_whole_model(self):
         output = WholeModel3DOutput()

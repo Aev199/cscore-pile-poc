@@ -119,16 +119,30 @@ public static class PlaxisBridge
     }
 
     /// <summary>
-    /// Structures selected in PLAXIS Input; Input opens Output and the results of every phase except Safety are read.
+    /// Structures selected in PLAXIS Input. When phaseNames is supplied, only those phase results are requested;
+    /// otherwise the legacy all-non-Safety route is retained for older callers.
     /// </summary>
     public static async Task<PlaxisExport> FromInput(string python, int inputPort, string password, int? outputPort = null,
-        bool perPhase = false, CancellationToken cancel = default, Action<string>? log = null, int? reuseOutputPort = null)
+        bool perPhase = false, CancellationToken cancel = default, Action<string>? log = null, int? reuseOutputPort = null,
+        IReadOnlyList<string>? phaseNames = null)
     {
         var args = new List<string> { "input", "--port", inputPort.ToString() };
         if (outputPort is int o) { args.Add("--output-port"); args.Add(o.ToString()); }
         if (perPhase) args.Add("--per-phase");
         if (outputPort is null && reuseOutputPort is int r) { args.Add("--reuse-output-port"); args.Add(r.ToString()); }
-        return Parse(await Run(python, args.ToArray(), password, cancel, log));
+        string? request = null;
+        try
+        {
+            if (phaseNames is not null)
+            {
+                if (phaseNames.Count == 0) throw new InvalidOperationException("Отметьте хотя бы одну фазу перед чтением усилий");
+                request = Path.Combine(Path.GetTempPath(), $"plaxis-phases-{Guid.NewGuid():N}.json");
+                await File.WriteAllTextAsync(request, JsonSerializer.Serialize(new { phase_names = phaseNames }), cancel);
+                args.Add("--request"); args.Add(request);
+            }
+            return Parse(await Run(python, args.ToArray(), password, cancel, log));
+        }
+        finally { if (request is not null) File.Delete(request); }
     }
 
     /// <summary>Log of the last run of the script (its progress lines), for diagnosing a slow or stuck PLAXIS.</summary>
@@ -136,6 +150,9 @@ public static class PlaxisBridge
 
     public static async Task<PlaxisCatalog> Catalog(string python, int port, string password, CancellationToken cancel = default) =>
         JsonSerializer.Deserialize<PlaxisCatalog>(await Run(python, ["catalog", "--port", port.ToString()], password, cancel), Json)!;
+
+    public static async Task<PlaxisCatalog> InputCatalog(string python, int port, string password, CancellationToken cancel = default) =>
+        JsonSerializer.Deserialize<PlaxisCatalog>(await Run(python, ["input-catalog", "--port", port.ToString()], password, cancel), Json)!;
 
     public static async Task<PlaxisExport> Extract(string python, int port, string password, IReadOnlyList<int> objects,
         IReadOnlyList<int> phases, CancellationToken cancel = default)
@@ -192,13 +209,15 @@ public static class PlaxisBridge
         try { await process.WaitForExitAsync(cancel); }
         catch (OperationCanceledException) { try { process.Kill(true); } catch (InvalidOperationException) { } throw; }
         string output = await stdout;
+        // Drain and close the log before returning. Otherwise the next import can race the previous
+        // stderr reader and fail when it opens the same log file.
+        string err = (await stderr).Trim();
         if (output.TrimStart().StartsWith('{'))
         {
             using var doc = JsonDocument.Parse(output);
             if (doc.RootElement.TryGetProperty("error", out var error)) throw new InvalidOperationException(error.GetString());
-            return output;
+            if (process.ExitCode == 0) return output;
         }
-        string err = (await stderr).Trim();
         throw new InvalidOperationException("Python PLAXIS завершился с ошибкой" + (err.Length > 0 ? ": " + err.Split('\n')[^1] : "")
             + $". Журнал: {LogPath}");
     }

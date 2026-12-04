@@ -1,10 +1,13 @@
 """Read-only export of PLAXIS 2D / 3D results for the section application.
 
 Run with the Python that ships with PLAXIS (it contains plxscripting):
+    python plaxis_export.py input-catalog --port 10000
+        Input phase list only, no Output or force reads;
     python plaxis_export.py input --port 10000 [--output-port 10001]
         the plates / embedded beam rows selected in Input (PLAXIS 3D: the
         embedded beams / beams, each one a pile of a group), results of every
-        phase except Safety, Output opened by Input (g_i.view);
+        phase except Safety, Output opened by Input (g_i.view); --request with
+        {"phase_names": ["Phase_1"]} restricts reads to explicitly selected phases;
     python plaxis_export.py catalog --port 10001
     python plaxis_export.py extract --port 10001 --request request.json
         the same directly from an open Output.
@@ -347,7 +350,7 @@ def resolve(output, selected):
     if kind == 'EmbeddedBeamRow':
         kind = 'EmbeddedBeam'
     started = time.time()
-    labels = {i: name_of(obj) for i, (k, obj, _) in enumerate(output.objects) if k == kind}
+    labels = {i: output.object_name(i) for i, (k, obj, _) in enumerate(output.objects) if k == kind}
     log(f'Output: имена {len(labels)} элементов ({kind}) за {time.time() - started:.1f} с')
     found, seen = [], set()
     for _, name in selected:
@@ -364,6 +367,8 @@ class Output:
         self.g = g
         self.objects = []          # (kind, object, {key: result type})
         self.result_names = {}     # kind -> {key: name}
+        self.object_labels = {}
+        self.cached_phase_labels = {}
         self.is3d = is_3d(g)
         self.results = RESULTS3D if self.is3d else RESULTS
         self.columns = list(self.results)
@@ -427,7 +432,14 @@ class Output:
     def phase_label(self, i):
         if self.phase_labels is not None:
             return self.phase_labels[i]
-        return name_of(self.phases[i]), text(self.phases[i], 'Identification')
+        if i not in self.cached_phase_labels:
+            self.cached_phase_labels[i] = name_of(self.phases[i]), text(self.phases[i], 'Identification')
+        return self.cached_phase_labels[i]
+
+    def object_name(self, i):
+        if i not in self.object_labels:
+            self.object_labels[i] = name_of(self.objects[i][1])
+        return self.object_labels[i]
 
     def info(self):
         general = getattr(self.g, 'GeneralInfo', None)
@@ -438,7 +450,7 @@ class Output:
 
     def object_row(self, i, piles=None):
         kind, obj, _ = self.objects[i]
-        row = {'id': i, 'kind': kind, 'name': name_of(obj)}
+        row = {'id': i, 'kind': kind, 'name': self.object_name(i)}
         if piles and i in piles:
             row['pile'] = piles[i]
         return row
@@ -446,8 +458,8 @@ class Output:
     def catalog(self):
         return {
             'info': self.info(),
-            'objects': [{'id': i, 'kind': kind, 'name': name_of(obj)} for i, (kind, obj, _) in enumerate(self.objects)],
-            'phases': [{'id': i, 'name': name_of(p), 'title': text(p, 'Identification')} for i, p in enumerate(self.phases)],
+            'objects': [self.object_row(i) for i in range(len(self.objects))],
+            'phases': [{'id': i, 'name': self.phase_label(i)[0], 'title': self.phase_label(i)[1]} for i in range(len(self.phases))],
             'result_types': self.result_names,
         }
 
@@ -460,29 +472,33 @@ class Output:
         data = []
         for pi in phase_ids:
             phase = self.phases[pi]
+            phase_name = self.phase_label(pi)[0]
             started = time.time()
             for oi in object_ids:
                 kind, obj, types = self.objects[oi]
-                log(f'{self.phase_label(pi)[0]}: {name_of(obj)}')
+                object_name = self.object_name(oi)
+                log(f'{phase_name}: {object_name}')
                 arrays = {}
                 try:
                     for key, rtype in types.items():
                         arrays[key] = [float(v) for v in self.g.getresults(obj, phase, rtype, 'node')]
+                        if skip_inactive and key == 'x' and not arrays[key]:
+                            break  # No active nodes: do not ask for the other seven arrays.
                 except Exception as exc:
                     # Not active in this phase: Output has no results for it.
                     if skip_inactive:
                         continue
-                    raise ExportError(f'{name_of(obj)}, {self.phase_label(pi)[0]}: нет результата ({exc})')
+                    raise ExportError(f'{object_name}, {phase_name}: нет результата ({exc})')
                 if skip_inactive and not arrays['x']:
                     continue
                 sizes = {len(a) for a in arrays.values()}
                 if len(sizes) != 1 or not arrays['x']:
-                    raise ExportError(f'{name_of(obj)}, {self.phase_label(pi)[0]}: PLAXIS вернул массивы разной длины или пустые')
+                    raise ExportError(f'{object_name}, {phase_name}: PLAXIS вернул массивы разной длины или пустые')
                 nodes = [[arrays[k][i] for k in self.columns] for i in range(len(arrays['x']))]
                 if not all(math.isfinite(v) for row in nodes for v in row):
-                    raise ExportError(f'{name_of(obj)}, {self.phase_label(pi)[0]}: неконечные значения')
+                    raise ExportError(f'{object_name}, {phase_name}: неконечные значения')
                 data.append({'object': oi, 'phase': pi, 'nodes': nodes})
-            log(f'{self.phase_label(pi)[0]}: {len(object_ids)} элементов за {time.time() - started:.1f} с')
+            log(f'{phase_name}: {len(object_ids)} элементов за {time.time() - started:.1f} с')
         return {
             'info': self.info(),
             'objects': [self.object_row(i, piles) for i in object_ids],
@@ -493,8 +509,20 @@ class Output:
 
 
 
-def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=None):
-    """Selected structures of Input, results of all non-Safety phases read from Output."""
+def input_catalog(g_i):
+    """Only Input metadata. Never opens Output or requests results, and needs no structure selection."""
+    rows = [PhaseRow(p) for p in g_i.Phases]
+    general = getattr(g_i, 'GeneralInfo', None)
+    return {
+        'info': {key: text(general, key) if general is not None else None
+                 for key in ('UnitForce', 'UnitLength', 'Version', 'Title')},
+        'phases': [dict(id=i, **row.info()) for i, row in enumerate(rows) if not row.safety],
+        'excluded_phases': [row.info() for row in rows if row.safety],
+    }
+
+
+def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=None, phase_names=None):
+    """Selected structures of Input, with optional explicit phase names; never read unselected phase results."""
     selected = []
     try:
         items = list(g_i.selection)
@@ -512,8 +540,19 @@ def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=Non
     log('Input: выделено ' + ', '.join(name for _, name in selected))
     phases = list(g_i.Phases)
     rows = [PhaseRow(p) for p in phases]
-    used = [p for p, r in zip(phases, rows) if not r.safety]
-    log(f'Input: фаз {len(phases)}, из них Safety {len(phases) - len(used)}; дерево: '
+    available = {r.name for r in rows if not r.safety}
+    if phase_names is not None:
+        if not isinstance(phase_names, list) or not phase_names or any(not isinstance(n, str) for n in phase_names):
+            raise ExportError('Отметьте хотя бы одну фазу перед чтением усилий')
+        if len(set(phase_names)) != len(phase_names) or set(phase_names) - available:
+            raise ExportError('Список выбранных фаз изменился или содержит Safety — обновите список фаз')
+        # Output envelopes include ancestors even when they were not selected. Explicit selection always
+        # reads simultaneous phase results, with no requests for unselected ancestors or branches.
+        per_phase = True
+    selected_rows = [r for r in rows if not r.safety and (phase_names is None or r.name in phase_names)]
+    selected_names = {r.name for r in selected_rows}
+    used = [p for p, r in zip(phases, rows) if r.name in selected_names]
+    log(f'Input: фаз {len(phases)}, выбрано {len(used)}, Safety {sum(r.safety for r in rows)}; дерево: '
         + ', '.join(f'{r.previous or "—"}→{r.name}' + (' (Safety)' if r.safety else '') for r in rows))
     log('Input: типы расчёта: ' + '; '.join(f'{r.name} {r.raw or "?"}' for r in rows))
     if not used:
@@ -540,7 +579,7 @@ def from_input(g_i, connector, output_port=None, per_phase=False, reuse_port=Non
     kind, resolved = resolve(output, selected)
     object_ids = [o[0] for o, _ in resolved]
     piles = {o[0]: pile for o, pile in resolved if pile is not None}
-    output.use_phases([r for r in rows if not r.safety])
+    output.use_phases(selected_rows)
     phase_ids = list(range(len(output.phases)))
     log(f'Чтение по фазам: элементов {len(object_ids)}, фаз {len(phase_ids)}')
     data = read_3d(output, phase_ids, resolved, {c: resolved[0][0][2][c] for c in output.columns}, output.columns) if output.is3d else None
@@ -647,8 +686,8 @@ def read_3d(output, phase_ids, resolved, rtypes, columns):
     """
     PLAXIS 3D: each result of the whole model in one request per phase (g_o.getresults(phase, type, 'node')),
     the nodes of every selected pile taken by its axis in plan — instead of a request per Output segment and
-    result type. The coordinates are asked once while X of the model stays the same (the same mesh): then Y, Z and
-    the nodes of the piles are those of the previous phase. Returns the data rows, or None when Output does not
+    result type. All three coordinates identify the mesh; X alone does not detect changes of levels or node order.
+    Returns the data rows, or None when Output does not
     give the whole model at once.
     """
     if len(resolved) < WHOLE_MODEL_MIN_OBJECTS:
@@ -659,16 +698,15 @@ def read_3d(output, phase_ids, resolved, rtypes, columns):
         piles.setdefault(pile, []).append(o)
     xy = pile_positions(output, phase_ids, piles)
     data = []
-    last_x, coords, members = None, {}, {}
+    coords, members = None, None
     for pi in phase_ids:
         phase, name = output.phases[pi], output.phase_label(pi)[0]
         started = time.time()
         try:
-            xs = [float(v) for v in output.g.getresults(phase, rtypes['x'], 'node')]
-            if xs != last_x:
-                coords = {c: xs if c == 'x' else [float(v) for v in output.g.getresults(phase, rtypes[c], 'node')]
-                          for c in columns if c in COORDS}
-                last_x, members = xs, None
+            current = {c: [float(v) for v in output.g.getresults(phase, rtypes[c], 'node')]
+                       for c in columns if c in COORDS}
+            if current != coords:
+                coords, members = current, None
             arrays = dict(coords)
             arrays.update({c: [float(v) for v in output.g.getresults(phase, rtypes[c], 'node')] for c in columns if c not in COORDS})
         except Exception as exc:
@@ -824,7 +862,7 @@ def connect(port, program='Output'):
 
 def main(argv=None, connector=connect):
     parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=('input', 'catalog', 'extract'))
+    parser.add_argument('command', choices=('input', 'input-catalog', 'catalog', 'extract'))
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--output-port', type=int)
     parser.add_argument('--request')
@@ -832,8 +870,15 @@ def main(argv=None, connector=connect):
     parser.add_argument('--reuse-output-port', type=int, help='try an Output already open on this port first')
     args = parser.parse_args(argv)
     try:
+        if args.command == 'input-catalog':
+            json.dump(input_catalog(connector(args.port, 'Input')), sys.stdout)
+            return 0
         if args.command == 'input':
-            json.dump(from_input(connector(args.port, 'Input'), connector, args.output_port, args.per_phase, args.reuse_output_port), sys.stdout)
+            phase_names = None
+            if args.request:
+                with open(args.request, encoding='utf-8') as f:
+                    phase_names = json.load(f).get('phase_names', [])
+            json.dump(from_input(connector(args.port, 'Input'), connector, args.output_port, args.per_phase, args.reuse_output_port, phase_names), sys.stdout)
             return 0
         output = Output(connector(args.port))
         if args.command == 'catalog':

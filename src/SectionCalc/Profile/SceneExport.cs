@@ -85,7 +85,6 @@ public static class SceneExport
                 && x.Level + shift[x.Pile] >= w.Zone.Bottom - 1e-6).Select(x => x.N).ToList();
             double n = d.Project.Settings.IgnoreAxialForce || ns.Count == 0 ? 0 : ns.Max();
             var section = ProjectStore.Deserialize(ProjectStore.Serialize(d.Project.Section));
-            section.Conditions.ElementLengthM = w.Type.Head - w.Type.Tip;
             section.Pile.BarCount = w.Zone.Bars.Count; section.Pile.BarDiameterMm = w.Zone.Bars.DiameterMm;
             if (w.Zone.PitchMm is double pitch) section.Conditions.ShearPitchMm = pitch;
             if (w.Zone.SpiralMm is double sd) section.Pile.SpiralDiameterMm = sd;
@@ -104,7 +103,7 @@ public static class SceneExport
 
     /// <summary>Data of the scene: piles with diagrams along them, types with zones (when typed).</summary>
     public static JsonObject Data(ProfileProject p, TypingResult? r, IReadOnlyDictionary<(int Type, int Zone), ZoneCapacity>? capacities,
-        PileDemands? required = null)
+        PileDemands? required = null, ReinforcementProfile? profile = null)
     {
         required ??= r?.Demands.TablePoints > 0 ? r.Demands : null;
         ForceProfile forces;
@@ -126,6 +125,18 @@ public static class SceneExport
             var info = forces.Piles[i];
             var type = typeOf.GetValueOrDefault(i);
             var demand = demandOf.GetValueOrDefault(i);
+            // Ordinary profile design has already computed a common required-area envelope. Reuse it with
+            // its actual alignment instead of starting an independent table search for every pile.
+            if (demand is null && profile is { IsCheck: false } && p.Section.Kind == SectionKind.Pile)
+            {
+                double offset = profile.Forces.Piles[i].Shift;
+                var rows = profile.Stations.Where(s => s.Station.Top - offset >= info.Tip && s.Station.Bottom - offset <= info.Head).ToList();
+                demand = new PileDemand(i, info, 0, rows.Select(s => s.Station with
+                {
+                    Level = s.Station.Level - offset, Top = Math.Min(info.Head, s.Station.Top - offset), Bottom = Math.Max(info.Tip, s.Station.Bottom - offset),
+                }).ToList(), rows.Select(s => s.Status is "indeterminate" or "none" ? double.NaN : s.AsRightMm2).ToArray(),
+                    rows.Select(s => s.AswCm2PerM ?? double.NaN).ToArray(), rows.Select(s => s.Status == "exceeded").ToArray());
+            }
             // Level of the type = level of this pile + shift.
             double shift = type is not null ? type.Head - info.Head : 0;
             var stations = new JsonArray();
@@ -136,7 +147,7 @@ public static class SceneExport
                     ["z"] = R(e.Level, 3), ["nmin"] = R(e.NMin, 1), ["nmax"] = R(e.NMax, 1),
                     ["m"] = R(Math.Max(Math.Abs(e.MMin), Math.Abs(e.MMax)), 1), ["q"] = R(e.QAbsMax, 1),
                 };
-                if (demand is not null)
+                if (demand is { Stations.Count: > 0 })
                 {
                     int k = Containing(demand.Stations, e.Level);
                     o["as"] = double.IsFinite(demand.As[k]) ? R(demand.As[k] / 100, 2) : null;
@@ -144,7 +155,7 @@ public static class SceneExport
                     o["asw"] = double.IsFinite(demand.Asw[k]) ? R(demand.Asw[k], 2) : null;
                 }
                 // Without a partition, the accepted cage is the section entered by the engineer.
-                if (type is null && demand is not null)
+                if (type is null && p.Section.Kind == SectionKind.Pile)
                     o["asp"] = R(p.Section.Pile.BarCount * Math.PI * Math.Pow(p.Section.Pile.BarDiameterMm, 2) / 400, 2);
                 if (type is not null)
                 {
@@ -195,6 +206,9 @@ public static class SceneExport
         return new JsonObject
         {
             ["title"] = p.Source?.Info.Title ?? p.Title,
+            ["note"] = "Показаны имеющиеся результаты. Открытие вида не запускает расчёт. "
+                + (required is null && profile is not { IsCheck: false } ? "Для расчётной As используйте «Рассчитать эпюры 3D» в приложении. " : "")
+                + (r is not null && capacities is null ? "Эпюры несущей способности ещё не рассчитаны." : ""),
             ["section"] = p.Section.Kind == SectionKind.Pile
                 ? $"БНС Ø{p.Section.Pile.DiameterMm:0}, {p.Section.ConcreteClass}, {p.Section.RebarClass}"
                 : $"СВГ {p.Section.Wall.WidthMm:0}×{p.Section.Wall.ThicknessMm:0}",

@@ -18,6 +18,14 @@ public partial class PlaxisObjectViewModel(PlaxisObject o) : ObservableObject
     [ObservableProperty] bool selected;
 }
 
+/// <summary>A phase to fetch from PLAXIS, independent of the phases already stored in the current project.</summary>
+public partial class ImportPhaseRowViewModel(PlaxisPhase phase) : ObservableObject
+{
+    public PlaxisPhase Phase { get; } = phase;
+    public string Label => Phase.Label;
+    [ObservableProperty] bool selected;
+}
+
 public partial class PhaseRowViewModel : ObservableObject
 {
     readonly Action changed;
@@ -175,6 +183,7 @@ public partial class ProfileViewModel : ObservableObject
     readonly MainViewModel main;
     ProfileProject project = new();
     ForceProfile? forces;
+    (PlaxisExport Source, string Key)? forcesKey;
     ReinforcementProfile? result;
     PlaxisCatalog? catalog;
     /// <summary>Section, settings and phases the shown result was calculated with.</summary>
@@ -215,6 +224,11 @@ public partial class ProfileViewModel : ObservableObject
     [ObservableProperty] string password = "";
     public ObservableCollection<PlaxisObjectViewModel> Objects { get; } = [];
     public ObservableCollection<PhaseRowViewModel> Phases { get; } = [];
+    public ObservableCollection<ImportPhaseRowViewModel> ImportPhases { get; } = [];
+    [ObservableProperty] bool hasImportPhases;
+    [ObservableProperty] string importPhasesText = "Сначала получите список фаз, затем отметьте нужные";
+    string? importEndpoint;
+    bool importFromInput;
     [ObservableProperty] string sourceText = "Усилия не загружены";
     [ObservableProperty] bool hasObjects;
     [ObservableProperty] bool hasPhases;
@@ -291,7 +305,7 @@ public partial class ProfileViewModel : ObservableObject
     // ---- state ----
     [ObservableProperty] Bitmap? chart;
     public ObservableCollection<StationRowViewModel> Stations { get; } = [];
-    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(LoadSelectionCommand), nameof(LoadForcesCommand), nameof(CalculateCommand), nameof(ExportRevitCommand), nameof(MovePilesCommand), nameof(NewTypeCommand), nameof(ToggleLockCommand), nameof(Open3DCommand))]
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(ConnectCommand), nameof(LoadInputPhasesCommand), nameof(LoadSelectionCommand), nameof(LoadForcesCommand), nameof(CalculateCommand), nameof(ExportRevitCommand), nameof(MovePilesCommand), nameof(NewTypeCommand), nameof(ToggleLockCommand), nameof(Open3DCommand), nameof(Prepare3DCommand))]
     bool isBusy;
     [ObservableProperty] double progress;
     [ObservableProperty] string status = "";
@@ -367,8 +381,7 @@ public partial class ProfileViewModel : ObservableObject
             if (int.TryParse(TypeCount.Trim(), out int k) && k >= 1) s.TypeCount = k; else e.Add("Число типов — целое число от 1");
             if (Scenario != ProfileScenario.Piles3D) e.Add("Типизация — для свай из PLAXIS 3D (сценарий «Сваи — PLAXIS 3D»)");
         }
-        if (IsWall) { s.PanelWidthM = D(PanelWidth, "Ширина захватки"); if (s.PanelWidthM <= 0) e.Add("Ширина захватки должна быть больше 0"); }
-        else if (Scenario == ProfileScenario.RetainingPiles && s.PileSpacingM <= 0) e.Add("Шаг свай должен быть больше 0");
+        if (Scenario == ProfileScenario.RetainingPiles && s.PileSpacingM <= 0) e.Add("Шаг свай должен быть больше 0");
         s.PeakCuts = PeakCuts.Select((c, i) => c.ToModel(e, i + 1)).OfType<PeakCut>().ToList();
         if (s.StationStepM <= 0) e.Add("Шаг сечений должен быть больше 0");
         if (s.ServiceDivisor <= 0) e.Add("γf для нормативных усилий должен быть больше 0");
@@ -399,14 +412,23 @@ public partial class ProfileViewModel : ObservableObject
     internal void RefreshForces()
     {
         var e = new List<string>();
+        var previous = forces;
         forces = null;
+        if (HasResult) ResultIsStale = true;
         if (project.Source is null || !ReadSettings(e)) { Errors = string.Join("\n", e); return; }
         if (main.TryBuild(out var se, quiet: true) is { } section) project.Section = section;
         else { Errors = "Сечение: " + string.Join("; ", se); return; }
-        // Diaphragm wall: the section is one panel, its width b is the panel width.
-        if (IsWall && project.Settings.PanelWidthM > 0) project.Section.Wall.WidthMm = project.Settings.PanelWidthM * 1000;
+        // Section dimensions and calculation conditions are owned by the section workspace.
+        if (IsWall) project.Settings.PanelWidthM = project.Section.Wall.WidthMm / 1000;
         SectionText = SectionSummary(project.Section);
-        if (result is not null && Key() != resultKey) ResultIsStale = true;
+        string key = Key();
+        if (HasResult) ResultIsStale = key != resultKey;
+        if (previous is not null && forcesKey is { } cached && ReferenceEquals(cached.Source, project.Source) && cached.Key == key)
+        {
+            forces = previous;
+            Errors = "";
+            return;
+        }
         try
         {
             forces = ForceProfile.Build(project);
@@ -418,6 +440,7 @@ public partial class ProfileViewModel : ObservableObject
                 row.Extremes = extremes.TryGetValue(row.Setting.Id, out var x)
                     ? $"N {Whole(x.NMin)}…{Whole(x.NMax)} кН · |M| ≤ {Whole(x.MAbs)} · |Q| ≤ {Whole(x.QAbs)}" : "нет усилий выбранных элементов";
             Draw();
+            forcesKey = (project.Source, key);
         }
         catch (InvalidOperationException ex) { Errors = ex.Message; Chart = null; }
     }
@@ -846,6 +869,54 @@ public partial class ProfileViewModel : ObservableObject
 
     // ---- PLAXIS ----
 
+    string ImportEndpoint(bool fromInput) => PythonPath + "|" + (fromInput ? InputPort : Port);
+
+    internal void AdoptImportCatalog(PlaxisCatalog value, bool fromInput)
+    {
+        string endpoint = ImportEndpoint(fromInput);
+        var chosen = importEndpoint == endpoint && importFromInput == fromInput
+            ? ImportPhases.Where(p => p.Selected).Select(p => p.Phase.Name).ToHashSet() : [];
+        ImportPhases.Clear();
+        foreach (var phase in value.Phases.Where(p => !string.Equals(p.CalcType, "Safety", StringComparison.OrdinalIgnoreCase)))
+            ImportPhases.Add(new ImportPhaseRowViewModel(phase) { Selected = chosen.Contains(phase.Name) });
+        importEndpoint = endpoint; importFromInput = fromInput;
+        HasImportPhases = ImportPhases.Count > 0;
+        ImportPhasesText = $"{value.Info.Title ?? "Модель PLAXIS"} · фаз: {ImportPhases.Count}. Отметьте фазы для чтения усилий";
+    }
+
+    List<PlaxisPhase>? SelectedImportPhases(bool fromInput)
+    {
+        if (importEndpoint != ImportEndpoint(fromInput) || importFromInput != fromInput || !HasImportPhases)
+        {
+            Errors = "Сначала получите список фаз для выбранного подключения";
+            return null;
+        }
+        var selected = ImportPhases.Where(p => p.Selected).Select(p => p.Phase).ToList();
+        if (selected.Count == 0) { Errors = "Отметьте хотя бы одну фазу перед чтением усилий"; return null; }
+        return selected;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    async Task LoadInputPhases()
+    {
+        if (PortOf(InputPort, "Input") is not int port) return;
+        string endpoint = ImportEndpoint(true);
+        await Busy("Чтение списка фаз Input…", async token =>
+        {
+            var value = await PlaxisBridge.InputCatalog(PythonPath, port, Password, token);
+            if (ImportEndpoint(true) != endpoint) throw new InvalidOperationException("Подключение изменено — получите список фаз заново");
+            AdoptImportCatalog(value, fromInput: true);
+            SaveSettings(input: port);
+            Status = "Список фаз загружен. Отметьте нужные фазы и загрузите усилия";
+        });
+    }
+
+    [RelayCommand]
+    void AllImportPhases(string? on)
+    {
+        foreach (var phase in ImportPhases) phase.Selected = on != "0";
+    }
+
     [RelayCommand]
     async Task BrowsePython()
     {
@@ -879,12 +950,13 @@ public partial class ProfileViewModel : ObservableObject
     async Task LoadSelection()
     {
         if (PortOf(InputPort, "Input") is not int port) return;
+        if (SelectedImportPhases(fromInput: true) is not { } phases) return;
         await Busy("PLAXIS: выделение в Input, результаты из Output…", async token =>
         {
             // Progress of the script: the current step, so that a slow or stuck PLAXIS call is seen.
             var log = new Progress<string>(line => { lastStep = line; Status = "PLAXIS " + line; });
-            var export = await PlaxisBridge.FromInput(PythonPath, port, Password, perPhase: ForcesIndex == 1, cancel: token,
-                log: ((IProgress<string>)log).Report);
+            var export = await PlaxisBridge.FromInput(PythonPath, port, Password, perPhase: true, cancel: token,
+                log: ((IProgress<string>)log).Report, phaseNames: phases.Select(p => p.Name).ToList());
             if (export.OutputPort is int used) Port = used.ToString(CultureInfo.InvariantCulture);
             SaveSettings(input: port, output: export.OutputPort);
             Adopt(export);
@@ -896,9 +968,12 @@ public partial class ProfileViewModel : ObservableObject
     async Task Connect()
     {
         if (PortNumber() is not int port) return;
+        string endpoint = ImportEndpoint(false);
         await Busy("Подключение к PLAXIS Output…", async token =>
         {
             catalog = await PlaxisBridge.Catalog(PythonPath, port, Password, token);
+            if (ImportEndpoint(false) != endpoint) throw new InvalidOperationException("Подключение изменено — получите список фаз заново");
+            AdoptImportCatalog(catalog, fromInput: false);
             SaveSettings(output: port);
             Objects.Clear();
             foreach (var o in catalog.Objects) Objects.Add(new PlaxisObjectViewModel(o));
@@ -912,11 +987,12 @@ public partial class ProfileViewModel : ObservableObject
     {
         if (catalog is null) { Errors = "Сначала подключитесь к PLAXIS Output"; return; }
         if (PortNumber() is not int port) return;
+        if (SelectedImportPhases(fromInput: false) is not { } phases) return;
         var selected = Objects.Where(o => o.Selected).Select(o => o.Object.Id).ToList();
         if (selected.Count == 0) { Errors = "Выберите элементы одной вертикали"; return; }
         await Busy("Чтение результатов PLAXIS…", async token =>
         {
-            var export = await PlaxisBridge.Extract(PythonPath, port, Password, selected, catalog.Phases.Select(p => p.Id).ToList(), token);
+            var export = await PlaxisBridge.Extract(PythonPath, port, Password, selected, phases.Select(p => p.Id).ToList(), token);
             Adopt(export);
         });
     }
@@ -1113,13 +1189,15 @@ public partial class ProfileViewModel : ObservableObject
     void ClearResult()
     {
         result = null; HasResult = false; ResultIsStale = false; Stations.Clear(); Summary = ""; SelectedStation = null;
-        typing = null; demands = null; sceneDemands = null; Types.Clear(); PileRows.Clear(); verified.Clear(); ClearDrafts();
+        typing = null; demands = null; sceneDemands = null; capacities = null; Types.Clear(); PileRows.Clear(); verified.Clear(); ClearDrafts();
         OnPropertyChanged(nameof(Typing)); OnPropertyChanged(nameof(HasTyping)); OnPropertyChanged(nameof(HasNoTyping));
     }
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     async Task ExportRevit()
     {
+        RefreshForces();
+        if (forces is null) return;
         if (drafts.Count > 0) { Errors = PendingMessage; return; }
         if (typing is not null && !ResultIsStale)
         {
@@ -1154,6 +1232,7 @@ public partial class ProfileViewModel : ObservableObject
     [RelayCommand]
     async Task SaveProtocol()
     {
+        RefreshForces();
         if (Storage?.Invoke() is not { } storage) return;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
@@ -1192,6 +1271,7 @@ public partial class ProfileViewModel : ObservableObject
         });
         if (file is null) return;
         await using var stream = await file.OpenWriteAsync();
+        if (stream.CanSeek) stream.SetLength(0);
         await using var writer = new StreamWriter(stream);
         await writer.WriteAsync(project.Serialize());
         Status = $"Сохранено: {file.Name}";
@@ -1228,23 +1308,26 @@ public partial class ProfileViewModel : ObservableObject
     (TypingResult Typing, Dictionary<(int Type, int Zone), ZoneCapacity> Caps)? capacities;
     (PlaxisExport Source, string Key, PileDemands Demands)? sceneDemands;
 
-    /// <summary>
-    /// 3D view of the piles in the browser: diagrams of N, M, Q and reinforcement along each pile; with the typing —
-    /// the material diagram (Mult of the cage zones against M).
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanRun))]
-    async Task Open3D()
+    async Task<bool> SceneReady()
     {
-        if (project.Source is null || forces is null) { Errors = "Загрузите усилия PLAXIS"; return; }
-        if (drafts.Count > 0) { Errors = PendingMessage; return; }
+        if (project.Source is null) { Errors = "Загрузите усилия PLAXIS"; return false; }
+        if (drafts.Count > 0) { Errors = PendingMessage; return false; }
         RefreshForces();
-        if (forces is null) return;
-        if (HasResult && ResultIsStale) { Errors = "Данные изменены — выполните расчёт перед открытием 3D"; return; }
-        if (!await ConfirmCalculationForces()) return;
+        if (forces is null) return false;
+        if (HasResult && ResultIsStale) { Errors = "Данные изменены — выполните расчёт перед открытием 3D"; return false; }
+        return await ConfirmCalculationForces();
+    }
+
+    /// <summary>Explicit optional engine work. Opening a scene itself never designs reinforcement or capacities.</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    async Task Prepare3D()
+    {
+        if (!await SceneReady()) return;
         var p = ProfileProject.Deserialize(project.Serialize());
         var r = HasTyping ? typing : null;
         string key = Key();
-        await Busy("3D-вид…", async token =>
+        var source = project.Source!;
+        await Busy("Расчёт эпюр для 3D…", async token =>
         {
             PileDemands? required = r?.Demands.TablePoints > 0 ? r.Demands : null;
             if (required is null && p.Section.Kind == SectionKind.Pile)
@@ -1259,7 +1342,7 @@ public partial class ProfileViewModel : ObservableObject
                         Status = $"Расчётная As для 3D: {x.Done} из {x.Total}";
                     });
                     required = await Task.Run(() => PileTyping.Demand(p, progress, token), token);
-                    sceneDemands = (project.Source!, key, required);
+                    sceneDemands = (source, key, required);
                 }
             }
             Dictionary<(int Type, int Zone), ZoneCapacity>? caps = null;
@@ -1277,8 +1360,27 @@ public partial class ProfileViewModel : ObservableObject
                     capacities = (r, caps);
                 }
             }
-            string html = await Task.Run(() => SceneExport.Html(SceneExport.Data(p, r, caps, required)), token);
-            string path = Path.Combine(Path.GetTempPath(), $"section-app-3d-{DateTime.Now:yyyyMMdd-HHmmss}.html");
+            Status = "Эпюры для 3D рассчитаны — откройте 3D-вид";
+        });
+    }
+
+    /// <summary>Render the available results only; no calls to the calculation engine.</summary>
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    async Task Open3D()
+    {
+        if (!await SceneReady()) return;
+        var p = ProfileProject.Deserialize(project.Serialize());
+        var r = HasTyping ? typing : null;
+        string key = Key();
+        PileDemands? required = r?.Demands.TablePoints > 0 ? r.Demands : null;
+        if (required is null && sceneDemands is { } saved && ReferenceEquals(saved.Source, project.Source) && saved.Key == key)
+            required = saved.Demands;
+        var caps = capacities is { } known && ReferenceEquals(known.Typing, r) ? known.Caps : null;
+        var profile = result;
+        await Busy("3D-вид…", async token =>
+        {
+            string html = await Task.Run(() => SceneExport.Html(SceneExport.Data(p, r, caps, required, profile)), token);
+            string path = Path.Combine(Path.GetTempPath(), $"section-app-3d-{Guid.NewGuid():N}.html");
             await File.WriteAllTextAsync(path, html, token);
             LastScene = path;
             Status = OpenFile(path) ? "3D-вид открыт в браузере" : $"Откройте в браузере: {path}";

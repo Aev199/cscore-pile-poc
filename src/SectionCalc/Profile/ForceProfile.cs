@@ -44,7 +44,9 @@ public sealed class ForceProfile
     public bool IsWall { get; init; }
     public double Length => TopLevel - BottomLevel;
 
-    public static ForceProfile Build(ProfileProject p)
+    public static ForceProfile Build(ProfileProject p) => Build(p, allPhases: false, envelopes: true);
+
+    static ForceProfile Build(ProfileProject p, bool allPhases, bool envelopes)
     {
         var src = p.Source ?? throw new InvalidOperationException("Нет данных PLAXIS: подключитесь к Output или откройте выгрузку");
         var s = p.Settings;
@@ -69,7 +71,7 @@ public sealed class ForceProfile
             ProfileScenario.Piles3D => 1, ProfileScenario.Wall => p.Section.Wall.WidthMm / 1000, _ => s.PileSpacingM,
         };
         if (!(width > 0)) throw new InvalidOperationException(scenario == ProfileScenario.Wall ? "Задайте ширину захватки" : "Задайте шаг свай");
-        var included = p.Phases.Where(ph => ph.Include).Select(ph => ph.Id).ToHashSet();
+        var included = p.Phases.Where(ph => allPhases || ph.Include).Select(ph => ph.Id).ToHashSet();
         if (included.Count == 0) throw new InvalidOperationException("Не выбрано ни одной фазы");
 
         // Piles of a group: Output segments are joined by the Input name they belong to.
@@ -151,11 +153,11 @@ public sealed class ForceProfile
         }
         if (samples.Count == 0) throw new InvalidOperationException("В выгрузке нет результатов выбранных фаз");
 
-        var original = EnvelopeOf(samples);
-        foreach (var cut in s.PeakCuts) samples = Cut(samples, cut);
+        var original = envelopes ? EnvelopeOf(samples) : [];
+        if (envelopes) foreach (var cut in s.PeakCuts) samples = Cut(samples, cut);
         return new ForceProfile
         {
-            Samples = samples, Envelope = EnvelopeOf(samples), OriginalEnvelope = original,
+            Samples = samples, Envelope = !envelopes ? [] : s.PeakCuts.Count == 0 ? original : EnvelopeOf(samples), OriginalEnvelope = original,
             TopLevel = samples.Max(x => x.Level), BottomLevel = samples.Min(x => x.Level),
             X = piles.Average(x => x.X), ElementKind = kind, ForceScale = f * width, IsEnvelope = src.IsEnvelope,
             Piles = piles, Is3D = is3D, IsWall = scenario == ProfileScenario.Wall, InactiveZeroN = zeroN,
@@ -169,20 +171,14 @@ public sealed class ForceProfile
     public static Dictionary<int, (double NMin, double NMax, double MAbs, double QAbs)> PhaseExtremes(ProfileProject p)
     {
         var result = new Dictionary<int, (double, double, double, double)>();
-        foreach (var phase in p.Phases)
+        // Extrema of piecewise linear curves occur at their nodes. No interpolation, peak cuts or per-phase
+        // profile rebuilds are needed; phases before only some of the piles existed still have valid extrema.
+        try
         {
-            var one = new ProfileProject
-            {
-                Section = p.Section, Source = p.Source, Settings = p.Settings,
-                Phases = p.Phases.Select(x => new PhaseSetting { Id = x.Id, Name = x.Name, Include = x.Id == phase.Id }).ToList(),
-            };
-            try
-            {
-                var e = Build(one).OriginalEnvelope;
-                result[phase.Id] = (e.Min(x => x.NMin), e.Max(x => x.NMax), e.Max(x => Math.Max(Math.Abs(x.MMin), Math.Abs(x.MMax))), e.Max(x => x.QAbsMax));
-            }
-            catch (InvalidOperationException) { }
+            foreach (var phase in Build(p, allPhases: true, envelopes: false).Samples.GroupBy(x => x.Phase))
+                result[phase.Key] = (phase.Min(x => x.N), phase.Max(x => x.N), phase.Max(x => Math.Abs(x.M)), phase.Max(x => Math.Abs(x.Q)));
         }
+        catch (InvalidOperationException) { }
         return result;
     }
 
@@ -208,14 +204,25 @@ public sealed class ForceProfile
     }
 
     /// <summary>Values of a curve (nodes from the top down) at a level: its nodes there, or the interpolated value.</summary>
-    static IEnumerable<ForceSample> At(List<ForceSample> nodes, double level)
+    internal static IEnumerable<ForceSample> At(List<ForceSample> nodes, double level)
     {
-        var exact = nodes.Where(a => Math.Abs(a.Level - level) <= 1e-4).ToList();
-        if (exact.Count > 0) return exact;
-        for (int i = 0; i + 1 < nodes.Count; i++)
+        // Curves are sorted from top to bottom. Locate the tolerance band without scanning every node
+        // for every elevation; retain all sides of a jump at duplicate node levels.
+        int lo = 0, hi = nodes.Count;
+        while (lo < hi)
         {
-            var a = nodes[i]; var b = nodes[i + 1];
-            if (a.Level <= level || b.Level >= level) continue;
+            int mid = lo + (hi - lo) / 2;
+            if (nodes[mid].Level > level + 1e-4) lo = mid + 1; else hi = mid;
+        }
+        var exact = new List<ForceSample>();
+        for (int i = lo; i < nodes.Count && nodes[i].Level >= level - 1e-4; i++)
+            if (Math.Abs(nodes[i].Level - level) <= 1e-4) exact.Add(nodes[i]);
+        if (exact.Count > 0) return exact;
+        // Outside the band lo is the first node below the requested level.
+        if (lo > 0 && lo < nodes.Count)
+        {
+            var a = nodes[lo - 1]; var b = nodes[lo];
+            if (a.Level <= level || b.Level >= level) return [];
             double t = (a.Level - level) / (a.Level - b.Level);
             return [a with { Level = level, N = a.N + t * (b.N - a.N), M = a.M + t * (b.M - a.M), Q = a.Q + t * (b.Q - a.Q) }];
         }

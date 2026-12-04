@@ -13,8 +13,14 @@
           <Button Classes="tool" Content="Открыть…" Command="{Binding OpenExportCommand}" ToolTip.Tip="Сохранённая эпюра или выгрузка PLAXIS (*.json)" />
           <Button Classes="tool" Content="Сохранить…" Command="{Binding SaveProjectCommand}" />
           <Button Classes="tool" Content="Протокол JSON…" Command="{Binding SaveProtocolCommand}" />
-          <Button Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
-                  ToolTip.Tip="Сваи в 3D в браузере: эпюры N, M, Q, армирование; после типизации — эпюра материалов" />
+          <SplitButton Classes="tool" Content="3D-вид" Command="{Binding Open3DCommand}" IsVisible="{Binding Is3D}"
+                       ToolTip.Tip="Открыть имеющиеся результаты без пересчёта. В меню — дополнительный расчёт эпюр для 3D.">
+            <SplitButton.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="Рассчитать эпюры 3D…" Command="{Binding Prepare3DCommand}" />
+              </MenuFlyout>
+            </SplitButton.Flyout>
+          </SplitButton>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="16,0">
           <ProgressBar Width="90" Value="{Binding Progress}" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
@@ -47,12 +53,34 @@
           <StackPanel Margin="0,0,0,8">
             <c:Group Header="1 · ЗАГРУЗКА ИЗ PLAXIS">
               <StackPanel>
-                <ComboBox ItemsSource="{Binding ForcesOptions}" SelectedIndex="{Binding ForcesIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6"
-                          ToolTip.Tip="Огибающие — построенные Output по веткам стадий (Safety исключаются). Стадии — усилия каждой стадии; отметьте нужные ниже." />
                 <c:Field Header="Порт Input"><TextBox Text="{Binding InputPort}" /></c:Field>
                 <c:Field Header="Пароль" ValueWidth="160"><TextBox Text="{Binding Password}" PasswordChar="●" HorizontalContentAlignment="Left" /></c:Field>
-                <Button Classes="primary" Content="Загрузить выделенное в Input" Command="{Binding LoadSelectionCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,4,0,4"
-                        ToolTip.Tip="Выделите в Input стену или сваи (в 3D — группу свай). Output откроется сам." />
+                <Button Classes="small" Content="1. Получить список фаз Input" Command="{Binding LoadInputPhasesCommand}" IsVisible="{Binding !ShowOutputDirect}"
+                        HorizontalAlignment="Stretch" Margin="0,4" ToolTip.Tip="Загружает только список фаз. Усилия ещё не читаются." />
+                <TextBlock Classes="sub" Text="{Binding ImportPhasesText}" />
+                <StackPanel IsVisible="{Binding HasImportPhases}">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="Фазы для загрузки" FontSize="11" VerticalAlignment="Center" />
+                    <Button Classes="tool" Content="все" Command="{Binding AllImportPhasesCommand}" CommandParameter="1" />
+                    <Button Classes="tool" Content="ни одной" Command="{Binding AllImportPhasesCommand}" CommandParameter="0" />
+                  </StackPanel>
+                  <Border Classes="tableFrame" MaxHeight="210" Margin="0,4">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                      <ItemsControl ItemsSource="{Binding ImportPhases}" Margin="8,4">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:ImportPhaseRowViewModel">
+                            <CheckBox IsChecked="{Binding Selected}" FontSize="11.5">
+                              <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                            </CheckBox>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </ScrollViewer>
+                  </Border>
+                </StackPanel>
+                <Button Classes="primary" Content="2. Загрузить усилия выбранных фаз" Command="{Binding LoadSelectionCommand}" IsVisible="{Binding !ShowOutputDirect}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,4"
+                        ToolTip.Tip="Выделите в Input стену или сваи. Будут прочитаны усилия только отмеченных фаз." />
                 <TextBlock Classes="sub" Text="{Binding SourceText}" />
                 <c:Group Header="Подключение вручную" IsExpanded="False" Margin="-14,0,-14,0">
                   <StackPanel>
@@ -64,7 +92,7 @@
                     <CheckBox IsChecked="{Binding ShowOutputDirect}" Content="Из открытого Output" FontSize="11.5" />
                     <StackPanel Spacing="6" IsVisible="{Binding ShowOutputDirect}">
                       <c:Field Header="Порт Output"><TextBox Text="{Binding Port}" /></c:Field>
-                      <Button Classes="small" Content="Подключиться" Command="{Binding ConnectCommand}" HorizontalAlignment="Right" />
+                      <Button Classes="small" Content="Получить список фаз и элементов" Command="{Binding ConnectCommand}" HorizontalAlignment="Right" />
                       <Border Classes="tableFrame" MaxHeight="170" IsVisible="{Binding HasObjects}">
                         <ScrollViewer VerticalScrollBarVisibility="Auto">
                           <ItemsControl ItemsSource="{Binding Objects}" Margin="8,4">
@@ -114,9 +142,7 @@
               <StackPanel>
                 <ComboBox ItemsSource="{Binding ScenarioOptions}" SelectedIndex="{Binding ScenarioIndex}" HorizontalAlignment="Stretch" Margin="0,0,0,6" IsVisible="{Binding !Is3D}"
                           ToolTip.Tip="Сценарий задаёт тип сечения (СВГ или БНС) и пересчёт усилий PLAXIS на элемент" />
-                <c:Field Header="Ширина захватки, м" IsVisible="{Binding IsWall}" ToolTip.Tip="Усилия Plate — на 1 п.м; СВГ рассчитывается на захватку: b = ширина захватки">
-                  <TextBox Text="{Binding PanelWidth}" />
-                </c:Field>
+                <TextBlock Classes="sub" IsVisible="{Binding IsWall}" Text="Ширина захватки и расчётные условия задаются в режиме «Сечение»." />
                 <c:Field Header="Шаг свай, м" IsVisible="{Binding ShowPileSpacing}" ToolTip.Tip="Усилия Plate / Embedded beam row — на 1 п.м; на сваю = × шаг">
                   <TextBox Text="{Binding PileSpacing}" />
                 </c:Field>
