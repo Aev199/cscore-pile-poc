@@ -80,7 +80,7 @@ public partial class LoadRowViewModel : ObservableObject
         (Mx, My) = (My, Mx);
     }
 
-    static string S(double v) => v.ToString("G17", Ru);
+    static string S(double v) => v.ToString("R", Ru);
 }
 
 /// <summary>One vertex of a polygon outline (arbitrary section), mm.</summary>
