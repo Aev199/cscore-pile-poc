@@ -85,7 +85,6 @@ public static class SceneExport
                 && x.Level + shift[x.Pile] >= w.Zone.Bottom - 1e-6).Select(x => x.N).ToList();
             double n = d.Project.Settings.IgnoreAxialForce || ns.Count == 0 ? 0 : ns.Max();
             var section = ProjectStore.Deserialize(ProjectStore.Serialize(d.Project.Section));
-            section.Conditions.ElementLengthM = w.Type.Head - w.Type.Tip;
             section.Pile.BarCount = w.Zone.Bars.Count; section.Pile.BarDiameterMm = w.Zone.Bars.DiameterMm;
             if (w.Zone.PitchMm is double pitch) section.Conditions.ShearPitchMm = pitch;
             if (w.Zone.SpiralMm is double sd) section.Pile.SpiralDiameterMm = sd;

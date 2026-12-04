@@ -260,6 +260,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         ? $"l₀,x = {S(l * mx)} м, l₀,y = {S(l * my)} м" : "l₀ = μ·L";
     [ObservableProperty] string slendernessLimit = "";
     [ObservableProperty] bool staticallyDeterminate;
+    [ObservableProperty] bool onePlane;
     [ObservableProperty] bool eccentricitySp63 = true;
     [ObservableProperty] string eaX = "", eaY = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(EtaByCscore))] int secondOrderIndex;
@@ -309,6 +310,40 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
     [ObservableProperty] string selectionDiameters = "", selectionSpacings = "";
 
     public ObservableCollection<LoadRowViewModel> Loads { get; } = [];
+    List<LoadRow>? previousProfileLoads;
+
+    internal void ImportProfileLoads(IReadOnlyList<LoadRow> rows)
+    {
+        previousProfileLoads = Loads.Select(l => l.ToModel([])).ToList();
+        ReplaceLoads(rows);
+        ProfileMode = false;
+        StatusText = $"Из PLAXIS передано {rows.Count} сочетаний; прежнюю таблицу можно восстановить";
+    }
+
+    void ReplaceLoads(IReadOnlyList<LoadRow> rows)
+    {
+        loading = true;
+        try
+        {
+            Loads.Clear();
+            foreach (var row in rows) Loads.Add(LoadRowViewModel.From(row, this));
+            SelectedLoad = Loads.FirstOrDefault();
+            ShowFactorColumns = rows.Select(l => (l.LoadFactor, l.SustainedShare)).Distinct().Count() > 1;
+            ShowSeismic = rows.Any(l => l.Seismic || l.Special);
+        }
+        finally { loading = false; }
+        ClearResults();
+        InputsChanged();
+    }
+
+    [RelayCommand]
+    void RestoreProfileLoads()
+    {
+        if (previousProfileLoads is not { } rows || IsBusy) return;
+        previousProfileLoads = null;
+        ReplaceLoads(rows);
+        StatusText = "Прежняя таблица сочетаний восстановлена";
+    }
 
     /// <summary>γf and kдл of all the rows at once (they are usually the same); empty when the rows differ.</summary>
     public string CommonLoadFactor
@@ -487,6 +522,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
 
     internal void Load(SectionProject p)
     {
+        previousProfileLoads = null;
         loading = true;
         try
         {
@@ -519,7 +555,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
             GammaS = S(p.LongitudinalFactor); GammaSw = S(p.TransverseFactor); RscByTable = p.RscByTable;
             var c = p.Conditions;
             ElementLength = S(c.ElementLengthM); MuX = S(c.MuX); MuY = S(c.MuY); SlendernessLimit = S(c.SlendernessLimit);
-            StaticallyDeterminate = c.StaticallyDeterminate;
+            StaticallyDeterminate = c.StaticallyDeterminate; OnePlane = c.OnePlane;
             EccentricitySp63 = c.Eccentricity == EccentricityMode.Sp63; EaX = S(c.EaXMm); EaY = S(c.EaYMm);
             SecondOrderIndex = c.SecondOrder switch { SecondOrderMode.Cscore => 0, SecondOrderMode.InLoads => 1, _ => 2 };
             ReliabilityUls = S(c.ReliabilityUls); ReliabilitySls = S(c.ReliabilitySls);
@@ -646,7 +682,7 @@ public partial class MainViewModel : ObservableObject, INotifyDataErrorInfo
         var c = p.Conditions;
         c.ElementLengthM = D(ElementLength, "Длина элемента"); c.MuX = D(MuX, "μ в плоскости Mx"); c.MuY = D(MuY, "μ в плоскости My");
         c.SlendernessLimit = D(SlendernessLimit, "Предельная гибкость");
-        c.StaticallyDeterminate = StaticallyDeterminate;
+        c.StaticallyDeterminate = StaticallyDeterminate; c.OnePlane = OnePlane;
         c.Eccentricity = EccentricitySp63 ? EccentricityMode.Sp63 : EccentricityMode.InLoads;
         if (EccentricitySp63) { c.EaXMm = D(EaX, "ea в плоскости Mx"); c.EaYMm = D(EaY, "ea в плоскости My"); }
         c.SecondOrder = SecondOrderIndex switch { 0 => SecondOrderMode.Cscore, 1 => SecondOrderMode.InLoads, _ => SecondOrderMode.SectionOnly };

@@ -341,10 +341,7 @@ public sealed class ForceProfile
                 var ph = phases[sample.Phase];
                 var row = Row(ph);
                 row.Name = $"{PileLabel(sample.Pile)}{ph.Name}: {string.Join(", ", same.Select(x => x.Label))} · z={sample.Level - Piles[sample.Pile].Shift:0.###}";
-                row.N = p.Settings.IgnoreAxialForce ? 0 : sample.N; row.Q = Math.Abs(sample.Q);
-                // Wall: Mx > 0 stretches the positive (right) face.
-                row.Mx = p.Section.Kind == SectionKind.Wall ? p.Settings.MomentSign * sample.M : Math.Abs(sample.M);
-                row.LoadFactor = p.Settings.ServiceDivisor; row.SustainedShare = p.Settings.SustainedShare;
+                FillRow(row, p, sample);
                 rows.Add(row);
             }
         }
@@ -382,6 +379,44 @@ public sealed class ForceProfile
             row.LoadFactor = p.Settings.ServiceDivisor; row.SustainedShare = p.Settings.SustainedShare;
             yield return row;
         }
+    }
+
+    /// <summary>Every selected force state, after the same PLAXIS scaling and peak cuts as the profile.
+    /// Envelopes have no simultaneous tuples; retain the existing conservative station combinations.
+    /// Never apply dominance reduction here. Unique names are required by the calculation engine.
+    /// </summary>
+    public List<LoadRow> AllCombinations(ProfileProject p)
+    {
+        var phases = p.Phases.Where(ph => ph.Include).ToDictionary(ph => ph.Id);
+        var rows = new List<LoadRow>();
+        if (IsEnvelope)
+        {
+            foreach (var station in Stations(p, allStates: true))
+                foreach (var row in station.Rsu)
+                {
+                    row.Name += $" · интервал z={station.Level:0.###} · #{rows.Count + 1}";
+                    rows.Add(row);
+                }
+            return rows;
+        }
+        foreach (var sample in Samples)
+        {
+            if (!phases.TryGetValue(sample.Phase, out var phase)) continue;
+            var row = Row(phase);
+            row.Name = $"{Piles[sample.Pile].Name}, {phase.Name} · z={sample.Level - Piles[sample.Pile].Shift:0.###} · #{rows.Count + 1}";
+            FillRow(row, p, sample);
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    static void FillRow(LoadRow row, ProfileProject p, ForceSample sample)
+    {
+        row.N = p.Settings.IgnoreAxialForce ? 0 : sample.N;
+        row.Q = Math.Abs(sample.Q);
+        row.Mx = p.Section.Kind == SectionKind.Wall ? p.Settings.MomentSign * sample.M : Math.Abs(sample.M);
+        row.LoadFactor = p.Settings.ServiceDivisor;
+        row.SustainedShare = p.Settings.SustainedShare;
     }
 
     static LoadRow Row(PhaseSetting ph) => new() { ShortTerm = ph.ShortTerm, Seismic = ph.Seismic, Special = ph.Special && !ph.Seismic };

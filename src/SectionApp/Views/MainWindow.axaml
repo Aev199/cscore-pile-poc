@@ -241,6 +241,7 @@
                     <c:Field Header="ea,x / ea,y, мм" ValueWidth="130" IsVisible="{Binding EccentricitySp63}" ToolTip.Tip="0 — по п. 8.1.7 СП 63; заданный — не менее 10 мм">
                       <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding EaX}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding EaY}" /></Grid>
                     </c:Field>
+                    <CheckBox Content="Изгиб только в плоскости Mx" IsChecked="{Binding OnePlane}" ToolTip.Tip="Для плоской расчётной схемы: не учитывать случайный эксцентриситет и прогиб в поперечной плоскости. Одинаково в обоих режимах." />
                     <c:Field Header="Прогиб" ValueWidth="200"><ComboBox ItemsSource="{Binding SecondOrderOptions}" SelectedIndex="{Binding SecondOrderIndex}" /></c:Field>
                     <c:Field Header="γn прочность / трещины" ValueWidth="130">
                       <Grid ColumnDefinitions="*,16,*"><TextBox Text="{Binding ReliabilityUls}" /><TextBlock Grid.Column="1" Text="/" HorizontalAlignment="Center" VerticalAlignment="Center" /><TextBox Grid.Column="2" Text="{Binding ReliabilitySls}" /></Grid>
@@ -329,6 +330,7 @@
                       <Button Classes="tool" Content="Копия" Command="{Binding DuplicateLoadCommand}" />
                       <Button Classes="tool" Content="Удалить" Command="{Binding RemoveLoadCommand}" ToolTip.Tip="Delete" />
                       <Button Classes="tool" Content="Вставить" Command="{Binding PasteLoadsCommand}" ToolTip.Tip="Ctrl+V. Столбцы из Excel: [№] N Mx My Q [γf] [kдл]" />
+                      <Button Classes="tool" Content="Вернуть РСУ" Command="{Binding RestoreProfileLoadsCommand}" ToolTip.Tip="Восстановить таблицу до последнего переноса из PLAXIS" />
                       <Button Classes="tool" Content="Mx ⇄ My" Command="{Binding SwapPlaneCommand}" ToolTip.Tip="Сменить силовую плоскость" />
                       <Button Classes="tool" Content="Очистить" Command="{Binding ClearLoadsCommand}" />
                     </WrapPanel>
